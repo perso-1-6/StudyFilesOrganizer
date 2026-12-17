@@ -18,6 +18,7 @@ jobs:
         run: flutter create --org com.study --project-name study_files_organizer --platforms android .
       - name: Add storage permission
         run: sed -i 's|<application|<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>\n    <application|' android/app/src/main/AndroidManifest.xml
+      - run: grep MANAGE_EXTERNAL android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
