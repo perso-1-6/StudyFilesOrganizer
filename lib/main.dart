@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
+import 'package:pdfx/pdfx.dart' as pdfx;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
@@ -22,6 +23,8 @@ class Store {
   static late File _f;
   static Map<String, dynamic> d = {};
   static final theme = ValueNotifier<bool>(false);
+  static final seed = ValueNotifier<int>(0);
+  static const seeds = <Color>[Colors.indigo, Colors.teal, Colors.deepOrange, Colors.pink, Colors.green];
   static PasteClip? clip;
   static Future<void> init() async {
     final dir = await getApplicationDocumentsDirectory();
@@ -30,6 +33,7 @@ class Store {
     d.putIfAbsent('root', () => '/storage/emulated/0/Download/StudyFilesOrganizer');
     d.putIfAbsent('thumbs', () => false);
     d.putIfAbsent('dark', () => false);
+    d.putIfAbsent('seed', () => 0);
     d.putIfAbsent('order', () => {});
     d.putIfAbsent('cats', () => ['Certificates']);
     d.putIfAbsent('classes', () => {
@@ -38,11 +42,39 @@ class Store {
         });
     d = jsonDecode(jsonEncode(d));
     theme.value = d['dark'];
-    await Permission.manageExternalStorage.request();
+    seed.value = d['seed'];
   }
+
+  static Future<bool> ensureStorage() async {
+    if (await Permission.manageExternalStorage.isGranted) return true;
+    if ((await Permission.manageExternalStorage.request()).isGranted) return true;
+    return (await Permission.storage.request()).isGranted;
+  }
+
+  static void prune(Directory d) {
+    try {
+      while (p.isWithin(root, d.path) && d.existsSync() && d.listSync().isEmpty) {
+        d.deleteSync();
+        d = d.parent;
+      }
+    } catch (_) {}
+  }
+
 
   static Future<void> save() => _f.writeAsString(jsonEncode(d));
   static String get root => d['root'];
+}
+
+String clean(String n) => n.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+
+String uniqIn(String dir, String name) {
+  var t = p.join(dir, name);
+  var i = 1;
+  while (File(t).existsSync()) {
+    t = p.join(dir, '${p.basenameWithoutExtension(name)} ($i)${p.extension(name)}');
+    i++;
+  }
+  return t;
 }
 
 void ask(BuildContext ctx, String title, void Function(String) ok, [String init = '']) {
@@ -86,14 +118,14 @@ void main() async {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-      valueListenable: Store.theme,
-      builder: (_, dark, __) => MaterialApp(
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: Listenable.merge([Store.theme, Store.seed]),
+      builder: (_, __) => MaterialApp(
           title: 'Study Files Organizer',
           theme: ThemeData(
               useMaterial3: true,
-              colorSchemeSeed: Colors.indigo,
-              brightness: dark ? Brightness.dark : Brightness.light),
+              colorSchemeSeed: Store.seeds[Store.seed.value],
+              brightness: Store.theme.value ? Brightness.dark : Brightness.light),
           home: const Shell()));
 }
 
@@ -105,6 +137,12 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   int i = 1;
+  @override
+  void initState() {
+    super.initState();
+    Store.ensureStorage();
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         body: [const HomeTab(), const LevelPage([]), const DocsTab()][i],
@@ -159,6 +197,24 @@ class _SettingsState extends State<SettingsPage> {
                 Store.save();
                 setState(() {});
               }),
+          ListTile(
+              title: const Text('Theme colour'),
+              subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Wrap(spacing: 12, children: [
+                    for (var k = 0; k < Store.seeds.length; k++)
+                      GestureDetector(
+                          onTap: () {
+                            Store.d['seed'] = k;
+                            Store.seed.value = k;
+                            Store.save();
+                            setState(() {});
+                          },
+                          child: CircleAvatar(
+                              backgroundColor: Store.seeds[k],
+                              radius: 16,
+                              child: Store.d['seed'] == k ? const Icon(Icons.check, color: Colors.white, size: 16) : null))
+                  ]))),
           ListTile(
               title: const Text('Storage folder'),
               subtitle: Text(Store.root),
@@ -219,7 +275,7 @@ class _LevelState extends State<LevelPage> {
                           w.length == 2 ? FilesPage([...w, n]) : LevelPage([...w, n])))),
       ]),
       floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => ask(c, 'New $label', add),
+          onPressed: () => ask(c, 'New $label', (n) => add(clean(n))),
           icon: const Icon(Icons.add),
           label: Text('Add $label')),
     );
@@ -246,7 +302,7 @@ class _DocsState extends State<DocsTab> {
         ]),
         floatingActionButton: FloatingActionButton.extended(
             onPressed: () => ask(c, 'New category', (n) {
-                  (Store.d['cats'] as List).add(n);
+                  (Store.d['cats'] as List).add(clean(n));
                   Store.save();
                   setState(() {});
                 }),
@@ -273,6 +329,67 @@ class CropPage extends StatelessWidget {
       );
 }
 
+class Thumb extends StatefulWidget {
+  final File f;
+  final double s;
+  final bool show;
+  const Thumb(this.f, this.s, this.show, {super.key});
+  static final cache = <String, Uint8List?>{};
+  static const imgs = ['.png', '.jpg', '.jpeg', '.webp'];
+  static IconData ico(String e) => e == '.pdf'
+      ? Icons.picture_as_pdf
+      : ['.png', '.jpg', '.jpeg', '.webp', '.gif'].contains(e)
+          ? Icons.image
+          : ['.mp4', '.mkv', '.mov', '.webm', '.avi'].contains(e)
+              ? Icons.videocam
+              : ['.doc', '.docx', '.txt', '.ppt', '.pptx'].contains(e)
+                  ? Icons.description
+                  : Icons.insert_drive_file;
+  @override
+  State<Thumb> createState() => _ThumbState();
+}
+
+class _ThumbState extends State<Thumb> {
+  Future<Uint8List?>? fut;
+  String get ext => p.extension(widget.f.path).toLowerCase();
+  @override
+  void initState() {
+    super.initState();
+    if (widget.show && ext == '.pdf') fut = load();
+  }
+
+  Future<Uint8List?> load() async {
+    final k = '${widget.f.path}|${widget.f.lastModifiedSync().millisecondsSinceEpoch}';
+    if (Thumb.cache.containsKey(k)) return Thumb.cache[k];
+    Uint8List? r;
+    try {
+      final d = await pdfx.PdfDocument.openFile(widget.f.path);
+      final pg = await d.getPage(1);
+      final im = await pg.render(width: 300, height: 300 * pg.height / pg.width, format: pdfx.PdfPageImageFormat.jpeg);
+      r = im?.bytes;
+      await pg.close();
+      await d.close();
+    } catch (_) {}
+    Thumb.cache[k] = r;
+    return r;
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final icon = Icon(Thumb.ico(ext), size: widget.s * .8);
+    if (!widget.show) return icon;
+    if (Thumb.imgs.contains(ext)) {
+      return Image.file(widget.f, fit: BoxFit.cover, width: widget.s, height: widget.s, cacheWidth: 300, errorBuilder: (_, __, ___) => icon);
+    }
+    if (ext == '.pdf') {
+      return FutureBuilder<Uint8List?>(
+          future: fut,
+          builder: (_, snap) => snap.data == null ? icon : Image.memory(snap.data!, fit: BoxFit.cover, width: widget.s, height: widget.s));
+    }
+    return icon;
+  }
+}
+
 class FilesPage extends StatefulWidget {
   final List<String> path;
   final bool grid;
@@ -287,7 +404,9 @@ class _FilesState extends State<FilesPage> {
   List<String> sel = [];
   bool reorder = false;
   Map<String, dynamic> get orders => Store.d['order'];
+  bool get show => Store.d['thumbs'] == true || widget.grid;
   String nm(File f) => p.basename(f.path);
+  List<String> get selPaths => sel.map((n) => p.join(dir.path, n)).toList();
 
   @override
   void initState() {
@@ -295,10 +414,30 @@ class _FilesState extends State<FilesPage> {
     load();
   }
 
+  void msg(String t) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  }
+
+  Future<void> guard(Future<void> Function() f) async {
+    try {
+      if (!await Store.ensureStorage()) {
+        msg('Storage permission is needed');
+        return;
+      }
+      await f();
+    } catch (e) {
+      msg('Error: $e');
+    }
+  }
+
   void load() {
-    files = dir.existsSync()
-        ? dir.listSync().whereType<File>().where((f) => !nm(f).startsWith('.')).toList()
-        : [];
+    try {
+      files = dir.existsSync()
+          ? dir.listSync().whereType<File>().where((f) => !nm(f).startsWith('.')).toList()
+          : [];
+    } catch (_) {
+      files = [];
+    }
     final o = List<String>.from(orders[dir.path] ?? []);
     files.sort((a, b) {
       final i = o.indexOf(nm(a)), j = o.indexOf(nm(b));
@@ -315,13 +454,13 @@ class _FilesState extends State<FilesPage> {
     Store.save();
   }
 
-  Future<void> addPaths(List<String> src) async {
-    await dir.create(recursive: true);
-    for (final s in src) {
-      await File(s).copy(p.join(dir.path, p.basename(s)));
-    }
-    load();
-  }
+  Future<void> addPaths(List<String> src) => guard(() async {
+        await dir.create(recursive: true);
+        for (final s in src) {
+          await File(s).copy(uniqIn(dir.path, p.basename(s)));
+        }
+        load();
+      });
 
   Future<void> camera() async {
     final x = await ImagePicker().pickImage(source: ImageSource.camera);
@@ -330,28 +469,87 @@ class _FilesState extends State<FilesPage> {
     if (!mounted) return;
     final out = await Navigator.push<Uint8List>(context, MaterialPageRoute(builder: (_) => CropPage(b)));
     if (out == null) return;
-    await dir.create(recursive: true);
-    await File(p.join(dir.path, 'IMG_${DateTime.now().millisecondsSinceEpoch}.png')).writeAsBytes(out);
-    load();
+    await guard(() async {
+      await dir.create(recursive: true);
+      await File(uniqIn(dir.path, 'IMG_${DateTime.now().millisecondsSinceEpoch}.png')).writeAsBytes(out);
+      load();
+    });
   }
 
   Future<void> phone() async {
     final r = await FilePicker.platform.pickFiles(allowMultiple: true);
-    if (r != null) addPaths(r.paths.whereType<String>().toList());
+    if (r != null) await addPaths(r.paths.whereType<String>().toList());
   }
 
-  List<String> get selPaths => sel.map((n) => p.join(dir.path, n)).toList();
+  Future<void> paste() => guard(() async {
+        final c = Store.clip;
+        if (c == null) return;
+        await dir.create(recursive: true);
+        for (final s in c.paths) {
+          await File(s).copy(uniqIn(dir.path, p.basename(s)));
+          if (c.move) {
+            await File(s).delete();
+            Store.prune(File(s).parent);
+          }
+        }
+        Store.clip = null;
+        load();
+      });
 
-  Future<void> paste() async {
-    final c = Store.clip;
-    if (c == null) return;
-    await dir.create(recursive: true);
-    for (final s in c.paths) {
-      await File(s).copy(p.join(dir.path, p.basename(s)));
-      if (c.move) await File(s).delete();
-    }
-    Store.clip = null;
-    load();
+  Future<void> download() => guard(() async {
+        for (final s in selPaths) {
+          await File(s).copy(uniqIn('/storage/emulated/0/Download', p.basename(s)));
+        }
+        msg('Saved to your Download folder');
+        sel = [];
+        setState(() {});
+      });
+
+  Future<void> del() async {
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(title: Text('Delete ${sel.length} file(s)?'), actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
+            ]));
+    if (ok != true) return;
+    await guard(() async {
+      for (final s in selPaths) {
+        File(s).deleteSync();
+      }
+      sel = [];
+      Store.prune(dir);
+      load();
+    });
+  }
+
+  void create() {
+    final cl = Store.d['classes'] as Map<String, dynamic>;
+    final w = widget.path;
+    Widget opt(BuildContext d, String label, void Function(String) f) => SimpleDialogOption(
+        child: Text(label),
+        onPressed: () {
+          Navigator.pop(d);
+          ask(context, label, (n) {
+            f(clean(n));
+            Store.save();
+            msg('Added');
+          });
+        });
+    showDialog(
+        context: context,
+        builder: (d) => SimpleDialog(title: const Text('Create'), children: [
+              if (widget.grid)
+                opt(d, 'New category', (n) => (Store.d['cats'] as List).add(n))
+              else ...[
+                opt(d, 'New lesson (in ${w[1]})', (n) {
+                  final l = (cl[w[0]] as Map<String, dynamic>)[w[1]] as List;
+                  if (!l.contains(n)) l.add(n);
+                }),
+                opt(d, 'New subject (in ${w[0]})', (n) => (cl[w[0]] as Map<String, dynamic>).putIfAbsent(n, () => <dynamic>[])),
+                opt(d, 'New class', (n) => cl.putIfAbsent(n, () => <String, dynamic>{})),
+              ]
+            ]));
   }
 
   void menu(String v) {
@@ -381,40 +579,20 @@ class _FilesState extends State<FilesPage> {
       case 'rename':
         if (sel.length != 1) return;
         ask(context, 'Rename', (n) {
-          File(p.join(dir.path, sel[0])).renameSync(p.join(dir.path, n));
-          sel = [];
-          load();
+          guard(() async {
+            File(p.join(dir.path, sel[0])).renameSync(p.join(dir.path, clean(n)));
+            sel = [];
+            load();
+          });
         }, sel[0]);
     }
-  }
-
-  IconData ico(String e) => e == '.pdf'
-      ? Icons.picture_as_pdf
-      : ['.png', '.jpg', '.jpeg', '.webp', '.gif'].contains(e)
-          ? Icons.image
-          : ['.mp4', '.mkv', '.mov', '.webm'].contains(e)
-              ? Icons.videocam
-              : ['.doc', '.docx', '.txt'].contains(e)
-                  ? Icons.description
-                  : Icons.insert_drive_file;
-
-  Widget thumb(File f, double s) {
-    final e = p.extension(f.path).toLowerCase();
-    final img = ['.png', '.jpg', '.jpeg', '.webp'].contains(e);
-    if (img && (Store.d['thumbs'] == true || widget.grid)) {
-      return Image.file(f, fit: BoxFit.cover, width: s, height: s, cacheWidth: 300);
-    }
-    return Icon(ico(e), size: s * .8);
   }
 
   Widget badge(String n) {
     final k = sel.indexOf(n);
     return k < 0
         ? const SizedBox()
-        : Positioned(
-            left: 0,
-            top: 0,
-            child: CircleAvatar(radius: 10, child: Text('${k + 1}', style: const TextStyle(fontSize: 11))));
+        : Positioned(left: 0, top: 0, child: CircleAvatar(radius: 10, child: Text('${k + 1}', style: const TextStyle(fontSize: 11))));
   }
 
   void toggle(String n) {
@@ -422,94 +600,19 @@ class _FilesState extends State<FilesPage> {
     setState(() {});
   }
 
-  Widget tile(File f) {
-    final n = nm(f);
-    final open = () => sel.isNotEmpty ? toggle(n) : OpenFilex.open(f.path);
-    final Widget t = widget.grid
-        ? GestureDetector(
-            onTap: open,
-            child: Stack(children: [
-              Column(children: [
-                Expanded(child: SizedBox.expand(child: FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: thumb(f, 160)))),
-                Text(n, maxLines: 1, overflow: TextOverflow.ellipsis)
-              ]),
-              badge(n)
-            ]))
-        : ListTile(
-            key: reorder ? ValueKey(n) : null,
-            selected: sel.contains(n),
-            leading: SizedBox(width: 44, height: 44, child: Stack(children: [Center(child: thumb(f, 40)), badge(n)])),
-            title: Text(n),
-            onTap: open);
-    return reorder ? KeyedSubtree(key: ValueKey(n), child: t) : LP(() => toggle(n), t);
+  void tap(String n, File f) {
+    if (sel.isNotEmpty) {
+      toggle(n);
+    } else {
+      OpenFilex.open(f.path);
+    }
   }
 
-  @override
-  Widget build(BuildContext c) {
-    final sm = sel.isNotEmpty;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(sm ? '${sel.length} selected' : widget.path.last),
-        leading: sm ? IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => sel = [])) : null,
-        actions: [
-          if (sm) ...[
-            IconButton(icon: const Icon(Icons.share), onPressed: () => Share.shareXFiles(selPaths.map((e) => XFile(e)).toList())),
-            IconButton(
-                icon: const Icon(Icons.delete),
-                onPressed: () {
-                  for (final s in selPaths) {
-                    File(s).deleteSync();
-                  }
-                  sel = [];
-                  load();
-                }),
-          ],
-          PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
-                const PopupMenuItem(value: 'all', child: Text('Select all')),
-                PopupMenuItem(value: 'reorder', child: Text(reorder ? 'Done reordering' : 'Drag to reorder')),
-                if (sm) const PopupMenuItem(value: 'tap', child: Text('Use tap order')),
-                if (sm) const PopupMenuItem(value: 'copy', child: Text('Copy')),
-                if (sm) const PopupMenuItem(value: 'move', child: Text('Move')),
-                if (sm && sel.length == 1) const PopupMenuItem(value: 'rename', child: Text('Rename')),
-                if (Store.clip != null) const PopupMenuItem(value: 'paste', child: Text('Paste here')),
-              ]),
-        ],
-      ),
-      body: files.isEmpty
-          ? const Center(child: Text('No files yet. Tap +'))
-          : reorder && !widget.grid
-              ? ReorderableListView(
-                  onReorder: (a, b) {
-                    if (b > a) b--;
-                    files.insert(b, files.removeAt(a));
-                    saveOrder();
-                    setState(() {});
-                  },
-                  children: [for (final f in files) tile(f)])
-              : widget.grid
-                  ? GridView.count(crossAxisCount: 3, padding: const EdgeInsets.all(8), mainAxisSpacing: 8, crossAxisSpacing: 8, children: [for (final f in files) tile(f)])
-                  : ListView(children: [for (final f in files) tile(f)]),
-      floatingActionButton: FloatingActionButton(
-          child: const Icon(Icons.add),
-          onPressed: () => showModalBottomSheet(
-              context: c,
-              builder: (_) => SafeArea(
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    ListTile(
-                        leading: const Icon(Icons.photo_camera),
-                        title: const Text('Camera (crop & save)'),
-                        onTap: () {
-                          Navigator.pop(c);
-                          camera();
-                        }),
-                    ListTile(
-                        leading: const Icon(Icons.phone_android),
-                        title: const Text('Add from phone'),
-                        onTap: () {
-                          Navigator.pop(c);
-                          phone();
-                        }),
-                  ])))),
-    );
-  }
-}
+  Widget tile(File f) {
+    final n = nm(f);
+    final Widget t = widget.grid
+        ? GestureDetector(
+            onTap: () => tap(n, f),
+            child: Stack(children: [
+              Column(children: [
+                Expanded(child: SizedBox.expand(child: ClipRect(child: Thumb(f
