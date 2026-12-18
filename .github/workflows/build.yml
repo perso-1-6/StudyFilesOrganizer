@@ -20,6 +20,16 @@ jobs:
         run: sed -i 's|<application|<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>\n    <application|' android/app/src/main/AndroidManifest.xml
       - run: grep MANAGE_EXTERNAL android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
+      - name: Disable Android lint (avoids plugin lint crash)
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/init.gradle <<'EOF'
+          allprojects {
+            tasks.configureEach { t ->
+              if (t.name.toLowerCase().contains('lint')) { t.enabled = false }
+            }
+          }
+          EOF
       - run: flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
