@@ -615,4 +615,85 @@ class _FilesState extends State<FilesPage> {
             onTap: () => tap(n, f),
             child: Stack(children: [
               Column(children: [
-                Expanded(child: SizedBox.expand(child: ClipRect(child: Thumb(f
+                Expanded(child: SizedBox.expand(child: ClipRect(child: Thumb(f, 160, show, key: ValueKey(f.path))))),
+                Text(n, maxLines: 1, overflow: TextOverflow.ellipsis)
+              ]),
+              badge(n)
+            ]))
+        : ListTile(
+            selected: sel.contains(n),
+            leading: SizedBox(width: 44, height: 44, child: Stack(children: [Positioned.fill(child: Thumb(f, 40, show, key: ValueKey(f.path))), badge(n)])),
+            title: Text(n),
+            onTap: () => tap(n, f));
+    return reorder ? KeyedSubtree(key: ValueKey(n), child: t) : LP(() => toggle(n), t, key: ValueKey(n));
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final sm = sel.isNotEmpty;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(sm ? '${sel.length} selected' : widget.path.last),
+        leading: sm ? IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => sel = [])) : null,
+        actions: [
+          if (sm) ...[
+            IconButton(icon: const Icon(Icons.share), onPressed: () => SharePlus.instance.share(ShareParams(files: selPaths.map((e) => XFile(e)).toList()))),
+            IconButton(icon: const Icon(Icons.download), onPressed: download),
+            IconButton(icon: const Icon(Icons.delete), onPressed: del),
+          ],
+          PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
+                const PopupMenuItem(value: 'all', child: Text('Select all')),
+                PopupMenuItem(value: 'reorder', child: Text(reorder ? 'Done reordering' : 'Drag to reorder')),
+                if (sm) const PopupMenuItem(value: 'tap', child: Text('Use tap order')),
+                if (sm) const PopupMenuItem(value: 'copy', child: Text('Copy')),
+                if (sm) const PopupMenuItem(value: 'move', child: Text('Move')),
+                if (sm && sel.length == 1) const PopupMenuItem(value: 'rename', child: Text('Rename')),
+                if (Store.clip != null) const PopupMenuItem(value: 'paste', child: Text('Paste here')),
+              ]),
+        ],
+      ),
+      body: files.isEmpty
+          ? const Center(child: Text('No files yet. Tap +'))
+          : reorder && !widget.grid
+              ? ReorderableListView(
+                  onReorder: (a, b) {
+                    if (b > a) b--;
+                    files.insert(b, files.removeAt(a));
+                    saveOrder();
+                    setState(() {});
+                  },
+                  children: [for (final f in files) tile(f)])
+              : widget.grid
+                  ? GridView.count(crossAxisCount: 3, padding: const EdgeInsets.all(8), mainAxisSpacing: 8, crossAxisSpacing: 8, children: [for (final f in files) tile(f)])
+                  : ListView(children: [for (final f in files) tile(f)]),
+      floatingActionButton: FloatingActionButton(
+          child: const Icon(Icons.add),
+          onPressed: () => showModalBottomSheet(
+              context: c,
+              builder: (_) => SafeArea(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    ListTile(
+                        leading: const Icon(Icons.create_new_folder),
+                        title: Text(widget.grid ? 'New category' : 'New class / subject / lesson'),
+                        onTap: () {
+                          Navigator.pop(c);
+                          create();
+                        }),
+                    ListTile(
+                        leading: const Icon(Icons.photo_camera),
+                        title: const Text('Camera (crop & save)'),
+                        onTap: () {
+                          Navigator.pop(c);
+                          camera();
+                        }),
+                    ListTile(
+                        leading: const Icon(Icons.phone_android),
+                        title: const Text('Add from phone'),
+                        onTap: () {
+                          Navigator.pop(c);
+                          phone();
+                        }),
+                  ])))),
+    );
+  }
+}
