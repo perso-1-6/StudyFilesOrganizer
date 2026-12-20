@@ -16,9 +16,68 @@ jobs:
           channel: stable
       - name: Generate Android project
         run: flutter create --org com.study --project-name study_files_organizer --platforms android .
-      - name: Add storage permission
-        run: sed -i 's|<application|<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>\n    <application|' android/app/src/main/AndroidManifest.xml
-      - run: grep MANAGE_EXTERNAL android/app/src/main/AndroidManifest.xml
+      - name: Patch manifest (storage permission and share-to-app)
+        run: |
+          python3 - <<'PY'
+          f = 'android/app/src/main/AndroidManifest.xml'
+          s = open(f).read()
+          s = s.replace('<application', '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>\n    <application', 1)
+          s = s.replace('android:launchMode="singleTop"', 'android:launchMode="singleTask"')
+          a = '<intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>\n'
+          b = a.replace('.SEND"', '.SEND_MULTIPLE"')
+          s = s.replace('</activity>', a + b + '</activity>', 1)
+          open(f, 'w').write(s)
+          PY
+          grep -c MANAGE_EXTERNAL android/app/src/main/AndroidManifest.xml
+          grep -c SEND_MULTIPLE android/app/src/main/AndroidManifest.xml
+          grep -c singleTask android/app/src/main/AndroidManifest.xml
+      - name: Add video thumbnail code
+        run: |
+          F=$(find android/app/src/main -name MainActivity.kt | head -1)
+          PKG=$(grep -m1 '^package' "$F")
+          {
+          echo "$PKG"
+          cat <<'EOF'
+          import android.graphics.Bitmap
+          import android.media.MediaMetadataRetriever
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          import java.io.ByteArrayOutputStream
+
+          class MainActivity : FlutterActivity() {
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "thumb").setMethodCallHandler { call, result ->
+                      if (call.method == "video") {
+                          val path = call.arguments as String
+                          Thread {
+                              var data: ByteArray? = null
+                              try {
+                                  val r = MediaMetadataRetriever()
+                                  r.setDataSource(path)
+                                  val b = r.getFrameAtTime(0) ?: r.getFrameAtTime(1000000)
+                                  r.release()
+                                  if (b != null) {
+                                      val h = maxOf(1, 300 * b.height / b.width)
+                                      val s = Bitmap.createScaledBitmap(b, 300, h, true)
+                                      val o = ByteArrayOutputStream()
+                                      s.compress(Bitmap.CompressFormat.JPEG, 70, o)
+                                      data = o.toByteArray()
+                                  }
+                              } catch (e: Exception) {
+                              }
+                              runOnUiThread { result.success(data) }
+                          }.start()
+                      } else {
+                          result.notImplemented()
+                      }
+                  }
+              }
+          }
+          EOF
+          } > "$F"
+          cat "$F" | head -3
       - run: flutter pub get
       - name: Disable Android lint (avoids plugin lint crash)
         run: |
