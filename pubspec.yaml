@@ -1,7 +1,7 @@
 name: study_files_organizer
 description: Study Files Organizer
 publish_to: none
-version: 1.1.0+2
+version: 1.2.0+3
 environment:
   sdk: ">=3.3.0 <4.0.0"
 dependencies:
@@ -16,5 +16,6 @@ dependencies:
   share_plus: ^11.0.0
   open_filex: ^4.7.0
   pdfx: ^2.9.2
+  receive_sharing_intent: ^1.8.1
 flutter:
   uses-material-design: true
