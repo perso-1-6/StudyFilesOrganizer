@@ -8,6 +8,12 @@ int countFiles(Directory d) {
   }
 }
 
+int cmp(String a, String b) {
+  final x = int.tryParse(a), y = int.tryParse(b);
+  if (x != null && y != null) return x.compareTo(y);
+  return a.toLowerCase().compareTo(b.toLowerCase());
+}
+
 String filesLabel(int k) => k == 0 ? 'Empty' : '$k file${k == 1 ? '' : 's'}';
 
 class LevelPage extends StatefulWidget {
@@ -29,6 +35,74 @@ class _LevelState extends State<LevelPage> {
   }
 
   Directory dirOf(String n) => Directory(p.joinAll([Store.root, ...w, n]));
+  bool sorting = false;
+  List<String> ord = [];
+
+  void toggleOrd(String n) {
+    if (ord.contains(n)) {
+      ord.remove(n);
+    } else {
+      ord.add(n);
+    }
+    setState(() {});
+  }
+
+  void applyOrder(List<String> o) {
+    if (w.isEmpty) {
+      final m = {for (final k in o) k: cl[k]};
+      cl
+        ..clear()
+        ..addAll(m);
+    } else if (w.length == 1) {
+      final s = cl[w[0]] as Map<String, dynamic>;
+      final m = {for (final k in o) k: s[k]};
+      s
+        ..clear()
+        ..addAll(m);
+    } else {
+      final lst = (cl[w[0]] as Map<String, dynamic>)[w[1]] as List;
+      lst
+        ..clear()
+        ..addAll(o);
+    }
+    Store.save();
+    setState(() {
+      sorting = false;
+      ord = [];
+    });
+  }
+
+  void sortSheet() {
+    showModalBottomSheet(
+        context: context,
+        builder: (d) => SafeArea(
+                child: ListView(shrinkWrap: true, children: [
+              ListTile(
+                  leading: const Icon(Icons.sort_by_alpha),
+                  title: const Text('A → Z'),
+                  onTap: () {
+                    Navigator.pop(d);
+                    applyOrder([...items]..sort(cmp));
+                  }),
+              ListTile(
+                  leading: const Icon(Icons.sort_by_alpha),
+                  title: const Text('Z → A'),
+                  onTap: () {
+                    Navigator.pop(d);
+                    applyOrder(([...items]..sort(cmp)).reversed.toList());
+                  }),
+              ListTile(
+                  leading: const Icon(Icons.format_list_numbered),
+                  title: const Text('My order: tap one by one'),
+                  onTap: () {
+                    Navigator.pop(d);
+                    setState(() {
+                      sorting = true;
+                      ord = [];
+                    });
+                  }),
+            ])));
+  }
   void refresh(dynamic _) {
     if (mounted) setState(() {});
   }
@@ -144,20 +218,37 @@ class _LevelState extends State<LevelPage> {
             sub: subtitle(its[i]),
             color: Store.seeds[i % Store.seeds.length],
             boxed: boxed,
-            menu: menu(its[i]),
-            onTap: () => open(c, its[i]))
+            menu: sorting ? null : menu(its[i]),
+            badge: ord.contains(its[i]) ? ord.indexOf(its[i]) + 1 : null,
+            onTap: () {
+              if (sorting) {
+                toggleOrd(its[i]);
+              } else {
+                open(c, its[i]);
+              }
+            })
     ];
     final pick = widget.pick;
     return Scaffold(
       appBar: AppBar(
-        title: Text(pick != null ? (w.isEmpty ? 'Save to…' : w.last) : (w.isEmpty ? 'Files' : w.last), style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: Text(sorting ? 'Tap in your order' : pick != null ? (w.isEmpty ? 'Save to…' : w.last) : (w.isEmpty ? 'Files' : w.last), style: const TextStyle(fontWeight: FontWeight.w700)),
+        leading: sorting
+            ? IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() {
+                      sorting = false;
+                      ord = [];
+                    }))
+            : null,
         actions: [
+          if (sorting) IconButton(icon: const Icon(Icons.check), onPressed: () => applyOrder([...ord, ...items.where((x) => !ord.contains(x))])),
+          if (!sorting && pick == null) IconButton(icon: const Icon(Icons.sort), onPressed: sortSheet),
           if (pick != null && w.isEmpty)
             TextButton.icon(
                 onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => DocsTab(pick: pick))),
                 icon: const Icon(Icons.badge),
                 label: const Text('Documents')),
-          if (pick == null && w.isEmpty) gear(c),
+          if (!sorting && pick == null && w.isEmpty) gear(c),
         ],
       ),
       body: Column(children: [

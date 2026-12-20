@@ -13,6 +13,7 @@ class _FilesState extends State<FilesPage> {
   List<File> files = [];
   List<String> sel = [];
   bool reorder = false;
+  bool sorting = false;
   Map<String, dynamic> get orders => Store.d['order'];
   bool get show => Store.d['thumbs'] == true || widget.grid;
   String nm(File f) => p.basename(f.path);
@@ -198,6 +199,71 @@ class _FilesState extends State<FilesPage> {
     }
   }
 
+  void applySort(String how) {
+    files.sort((a, b) {
+      switch (how) {
+        case 'az':
+          return nm(a).toLowerCase().compareTo(nm(b).toLowerCase());
+        case 'za':
+          return nm(b).toLowerCase().compareTo(nm(a).toLowerCase());
+        case 'new':
+          return b.lastModifiedSync().compareTo(a.lastModifiedSync());
+        case 'old':
+          return a.lastModifiedSync().compareTo(b.lastModifiedSync());
+        case 'big':
+          return b.lengthSync().compareTo(a.lengthSync());
+        default:
+          return a.lengthSync().compareTo(b.lengthSync());
+      }
+    });
+    saveOrder();
+    setState(() {});
+  }
+
+  void sortSheet() {
+    showModalBottomSheet(
+        context: context,
+        builder: (d) => SafeArea(
+                child: ListView(shrinkWrap: true, children: [
+              for (final e in const {'az': 'Name A → Z', 'za': 'Name Z → A', 'new': 'Newest first', 'old': 'Oldest first', 'big': 'Largest first', 'small': 'Smallest first'}.entries)
+                ListTile(
+                    leading: const Icon(Icons.sort),
+                    title: Text(e.value),
+                    onTap: () {
+                      Navigator.pop(d);
+                      applySort(e.key);
+                    }),
+              const Divider(),
+              if (!widget.grid)
+                ListTile(
+                    leading: const Icon(Icons.drag_indicator),
+                    title: const Text('My order: drag files'),
+                    onTap: () {
+                      Navigator.pop(d);
+                      setState(() => reorder = true);
+                    }),
+              ListTile(
+                  leading: const Icon(Icons.format_list_numbered),
+                  title: const Text('My order: tap files one by one'),
+                  onTap: () {
+                    Navigator.pop(d);
+                    setState(() {
+                      sorting = true;
+                      sel = [];
+                    });
+                  }),
+            ])));
+  }
+
+  void finishSort() {
+    final rest = files.map(nm).where((n) => !sel.contains(n));
+    orders[dir.path] = [...sel, ...rest];
+    Store.save();
+    sel = [];
+    sorting = false;
+    load();
+  }
+
   Widget badge(String n) {
     final k = sel.indexOf(n);
     return k < 0
@@ -211,7 +277,7 @@ class _FilesState extends State<FilesPage> {
   }
 
   void tap(String n, File f) {
-    if (sel.isNotEmpty) {
+    if (sorting || sel.isNotEmpty) {
       toggle(n);
     } else {
       OpenFilex.open(f.path);
@@ -268,15 +334,20 @@ class _FilesState extends State<FilesPage> {
     final sm = sel.isNotEmpty;
     return Scaffold(
       appBar: AppBar(
-        title: Text(sm ? '${sel.length} selected' : widget.path.last, style: const TextStyle(fontWeight: FontWeight.w700)),
-        leading: sm ? IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => sel = [])) : null,
+        title: Text(sorting ? 'Tap files in your order' : reorder ? 'Drag to arrange' : sm ? '${sel.length} selected' : widget.path.last, style: const TextStyle(fontWeight: FontWeight.w700)),
+        leading: (sm || sorting) ? IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() {
+                  sel = [];
+                  sorting = false;
+                })) : null,
         actions: [
-          if (sm) ...[
+          if (sorting || reorder) IconButton(icon: const Icon(Icons.check), onPressed: sorting ? finishSort : () => setState(() => reorder = false)),
+          if (!sorting && !reorder) IconButton(icon: const Icon(Icons.sort), onPressed: sortSheet),
+          if (sm && !sorting) ...[
             IconButton(icon: const Icon(Icons.share), onPressed: () => SharePlus.instance.share(ShareParams(files: selPaths.map((e) => XFile(e)).toList()))),
             IconButton(icon: const Icon(Icons.download), onPressed: download),
             IconButton(icon: const Icon(Icons.delete_outline), onPressed: del),
           ],
-          PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
+          if (!sorting) PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
                 const PopupMenuItem(value: 'all', child: Text('Select all')),
                 PopupMenuItem(value: 'reorder', child: Text(reorder ? 'Done reordering' : 'Drag to reorder')),
                 if (sm) const PopupMenuItem(value: 'tap', child: Text('Use tap order')),

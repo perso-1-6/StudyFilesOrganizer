@@ -1,0 +1,139 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KS_FILE: ${{ github.workspace }}/study-release.jks
+      KS_PASS: studyfiles123
+      KS_ALIAS: study
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Permanent signing key (made once, reused so new versions install over the old app)
+        run: |
+          if [ ! -f study-release.jks ]; then
+            keytool -genkeypair -keystore study-release.jks -storepass "$KS_PASS" -keypass "$KS_PASS" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Study Files Organizer"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add study-release.jks
+            git commit -m "Add permanent signing key [skip ci]"
+            git push origin HEAD:${{ github.ref_name }} || echo "WARNING: could not save the key to the repo"
+          fi
+          ls -l study-release.jks
+      - name: Generate Android project
+        run: flutter create --org com.study --project-name study_files_organizer --platforms android .
+      - name: Use Android SDK 37 (needed by receive_sharing_intent)
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-37" || true
+          for f in android/app/build.gradle.kts android/app/build.gradle; do
+            if [ -f "$f" ]; then sed -i -E 's/compileSdk(Version)?[ =]+flutter\.compileSdkVersion/compileSdk = 37/' "$f"; fi
+          done
+          grep -n compileSdk android/app/build.gradle*
+      - name: Sign release with the permanent key
+        run: |
+          python3 - <<'PY'
+          import os
+          for f in ['android/app/build.gradle.kts', 'android/app/build.gradle']:
+              if not os.path.exists(f):
+                  continue
+              s = open(f).read()
+              if f.endswith('.kts'):
+                  blk = '    signingConfigs {\n        create("study") {\n            storeFile = file(System.getenv("KS_FILE"))\n            storePassword = System.getenv("KS_PASS")\n            keyAlias = System.getenv("KS_ALIAS")\n            keyPassword = System.getenv("KS_PASS")\n        }\n    }\n'
+                  s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("study")')
+              else:
+                  blk = '    signingConfigs {\n        study {\n            storeFile file(System.getenv("KS_FILE"))\n            storePassword System.getenv("KS_PASS")\n            keyAlias System.getenv("KS_ALIAS")\n            keyPassword System.getenv("KS_PASS")\n        }\n    }\n'
+                  s = s.replace('signingConfig signingConfigs.debug', 'signingConfig signingConfigs.study')
+              s = s.replace('    buildTypes {', blk + '    buildTypes {', 1)
+              open(f, 'w').write(s)
+          PY
+          grep -n "study" android/app/build.gradle*
+      - name: Patch manifest (storage permission and share-to-app)
+        run: |
+          python3 - <<'PY'
+          f = 'android/app/src/main/AndroidManifest.xml'
+          s = open(f).read()
+          s = s.replace('<application', '<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>\n    <application', 1)
+          s = s.replace('android:launchMode="singleTop"', 'android:launchMode="singleTask"')
+          a = '<intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="*/*"/></intent-filter>\n'
+          b = a.replace('.SEND"', '.SEND_MULTIPLE"')
+          s = s.replace('</activity>', a + b + '</activity>', 1)
+          open(f, 'w').write(s)
+          PY
+          grep -c MANAGE_EXTERNAL android/app/src/main/AndroidManifest.xml
+          grep -c SEND_MULTIPLE android/app/src/main/AndroidManifest.xml
+          grep -c singleTask android/app/src/main/AndroidManifest.xml
+      - name: Add video thumbnail code
+        run: |
+          F=$(find android/app/src/main -name MainActivity.kt | head -1)
+          PKG=$(grep -m1 '^package' "$F")
+          {
+          echo "$PKG"
+          cat <<'EOF'
+          import android.graphics.Bitmap
+          import android.media.MediaMetadataRetriever
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          import java.io.ByteArrayOutputStream
+
+          class MainActivity : FlutterActivity() {
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "thumb").setMethodCallHandler { call, result ->
+                      if (call.method == "video") {
+                          val path = call.arguments as String
+                          Thread {
+                              var data: ByteArray? = null
+                              try {
+                                  val r = MediaMetadataRetriever()
+                                  r.setDataSource(path)
+                                  val b = r.getFrameAtTime(0) ?: r.getFrameAtTime(1000000)
+                                  r.release()
+                                  if (b != null) {
+                                      val h = maxOf(1, 300 * b.height / b.width)
+                                      val s = Bitmap.createScaledBitmap(b, 300, h, true)
+                                      val o = ByteArrayOutputStream()
+                                      s.compress(Bitmap.CompressFormat.JPEG, 70, o)
+                                      data = o.toByteArray()
+                                  }
+                              } catch (e: Exception) {
+                              }
+                              runOnUiThread { result.success(data) }
+                          }.start()
+                      } else {
+                          result.notImplemented()
+                      }
+                  }
+              }
+          }
+          EOF
+          } > "$F"
+          cat "$F" | head -3
+      - run: flutter pub get
+      - name: Disable Android lint (avoids plugin lint crash)
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/init.gradle <<'EOF'
+          allprojects {
+            tasks.configureEach { t ->
+              if (t.name.toLowerCase().contains('lint')) { t.enabled = false }
+            }
+          }
+          EOF
+      - run: flutter build apk --release --build-number=${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyFilesOrganizer-apk
+          path: build/app/outputs/flutter-apk/app-release.apk

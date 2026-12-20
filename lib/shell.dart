@@ -170,7 +170,7 @@ class _SettingsState extends State<SettingsPage> {
           SwitchListTile(
               secondary: const Icon(Icons.vertical_align_bottom),
               title: const Text('Start lists from the bottom'),
-              subtitle: const Text('Short lists sit near your thumb.'),
+              subtitle: const Text('Short lists sit at the bottom. Long lists scroll normally from the top.'),
               value: Store.d['bottom'] != false,
               onChanged: (v) => flag('bottom', v)),
           SwitchListTile(

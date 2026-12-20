@@ -160,28 +160,21 @@ Widget emptyState(IconData i, String t) => Center(
           Text(t, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, fontSize: 15)),
         ])));
 
-List<T> rowsReversed<T>(List<T> l, int n) {
-  final out = <T>[];
-  for (var i = ((l.length - 1) ~/ n) * n; i >= 0; i -= n) {
-    out.addAll(l.skip(i).take(n));
-  }
-  return out;
-}
-
-/// Lists/grids that start from the bottom (near your thumb); order stays top-to-bottom.
+/// Short lists sit at the bottom (near your thumb). Once the list fills the screen it
+/// behaves normally: first item at the top, new items added below, scroll down to see them.
 Widget flow(List<Widget> items, {int cols = 1, double ratio = 1}) {
   final up = Store.d['bottom'] != false;
-  if (cols == 1) {
-    return ListView(reverse: up, padding: const EdgeInsets.only(top: 8, bottom: 96), children: up ? items.reversed.toList() : items);
-  }
-  return GridView.count(
-      reverse: up,
-      crossAxisCount: cols,
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: ratio,
-      children: up ? rowsReversed(items, cols) : items);
+  final Widget list = cols == 1
+      ? ListView(shrinkWrap: up, padding: const EdgeInsets.only(top: 8, bottom: 96), children: items)
+      : GridView.count(
+          shrinkWrap: up,
+          crossAxisCount: cols,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: ratio,
+          children: items);
+  return up ? Align(alignment: Alignment.bottomCenter, child: list) : list;
 }
 
 class Box extends StatelessWidget {
@@ -190,14 +183,16 @@ class Box extends StatelessWidget {
   final Color color;
   final bool boxed;
   final Widget? menu;
+  final int? badge;
   final VoidCallback onTap;
-  const Box({super.key, required this.icon, required this.title, required this.sub, required this.color, required this.boxed, required this.onTap, this.menu});
+  const Box({super.key, required this.icon, required this.title, required this.sub, required this.color, required this.boxed, required this.onTap, this.menu, this.badge});
 
   @override
   Widget build(BuildContext c) {
     final cs = Theme.of(c).colorScheme;
     final bg = Color.alphaBlend(color.withAlpha(30), cs.surfaceContainerLow);
-    final av = CircleAvatar(radius: 24, backgroundColor: color.withAlpha(55), child: Icon(icon, color: color, size: 26));
+    final av0 = CircleAvatar(radius: 24, backgroundColor: color.withAlpha(55), child: Icon(icon, color: color, size: 26));
+    final Widget av = badge == null ? av0 : Badge(label: Text('$badge'), alignment: Alignment.topLeft, child: av0);
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(22));
     if (!boxed) {
       return Card(
