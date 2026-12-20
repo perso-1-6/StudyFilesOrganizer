@@ -41,7 +41,8 @@ class MyApp extends StatelessWidget {
           theme: ThemeData(
               useMaterial3: true,
               colorSchemeSeed: Store.seeds[Store.seed.value],
-              brightness: Store.theme.value ? Brightness.dark : Brightness.light),
+              brightness: Store.theme.value ? Brightness.dark : Brightness.light,
+              appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0)),
           home: const Shell()));
 }
 

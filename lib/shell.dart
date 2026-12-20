@@ -30,7 +30,7 @@ class _ShellState extends State<Shell> {
   void got(List<SharedMediaFile> l) {
     final ps = l.map((e) => e.path).where((x) => File(x).existsSync()).toList();
     if (ps.isEmpty || !mounted) return;
-    Navigator.push(context, MaterialPageRoute(builder: (_) => ReceivePage(ps)));
+    Navigator.push(context, MaterialPageRoute(builder: (_) => LevelPage(const [], pick: ps)));
   }
 
   @override
@@ -40,15 +40,15 @@ class _ShellState extends State<Shell> {
             selectedIndex: i,
             onDestinationSelected: (v) => setState(() => i = v),
             destinations: const [
-              NavigationDestination(icon: Icon(Icons.home), label: 'Home'),
-              NavigationDestination(icon: Icon(Icons.folder), label: 'Files'),
-              NavigationDestination(icon: Icon(Icons.badge), label: 'Documents'),
+              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+              NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Files'),
+              NavigationDestination(icon: Icon(Icons.badge_outlined), selectedIcon: Icon(Icons.badge), label: 'Documents'),
             ]),
       );
 }
 
 Widget gear(BuildContext c) => IconButton(
-    icon: const Icon(Icons.settings),
+    icon: const Icon(Icons.settings_outlined),
     onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const SettingsPage())));
 
 class HomeTab extends StatefulWidget {
@@ -59,44 +59,75 @@ class HomeTab extends StatefulWidget {
 
 class _HomeState extends State<HomeTab> {
   List<File> recent = [];
+  int total = 0;
   @override
   void initState() {
     super.initState();
-    recent = scan();
+    scan();
   }
 
-  List<File> scan() {
+  void scan() {
     try {
       final d = Directory(Store.root);
-      if (!d.existsSync()) return [];
+      if (!d.existsSync()) {
+        recent = [];
+        total = 0;
+        return;
+      }
       final l = d.listSync(recursive: true).whereType<File>().where((f) => !p.basename(f.path).startsWith('.')).toList();
       l.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
-      return l.take(20).toList();
+      total = l.length;
+      recent = l.take(20).toList();
     } catch (_) {
-      return [];
+      recent = [];
+      total = 0;
     }
   }
 
   @override
-  Widget build(BuildContext c) => Scaffold(
-        appBar: AppBar(title: const Text('Study Files Organizer'), actions: [gear(c)]),
-        body: recent.isEmpty
-            ? const Center(
-                child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('No files yet.\nShare files from any app to this app, or add them in Files.', textAlign: TextAlign.center)))
-            : RefreshIndicator(
-                onRefresh: () async => setState(() => recent = scan()),
-                child: ListView(children: [
-                  const Padding(padding: EdgeInsets.all(16), child: Text('Recent files', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-                  for (final f in recent)
-                    ListTile(
-                        leading: Icon(Thumb.ico(p.extension(f.path).toLowerCase())),
-                        title: Text(p.basename(f.path), maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(p.relative(f.parent.path, from: Store.root)),
-                        onTap: () => OpenFilex.open(f.path)),
+  Widget build(BuildContext c) {
+    final cs = Theme.of(c).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Study Files', style: TextStyle(fontWeight: FontWeight.w700)), actions: [gear(c)]),
+      body: RefreshIndicator(
+        onRefresh: () async => setState(scan),
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+          Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(26),
+                  gradient: LinearGradient(colors: [cs.primary, Color.lerp(cs.primary, Colors.black, .4)!], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+              child: Row(children: [
+                Icon(Icons.auto_stories, size: 46, color: cs.onPrimary),
+                const SizedBox(width: 16),
+                Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('$total files organised', style: TextStyle(color: cs.onPrimary, fontSize: 21, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text('Share any file to this app to save it by class, subject and lesson.', style: TextStyle(color: cs.onPrimary.withAlpha(220))),
                 ])),
-      );
+              ])),
+          const SizedBox(height: 22),
+          const Text('Recent files', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          if (recent.isEmpty)
+            Padding(padding: const EdgeInsets.only(top: 40), child: emptyState(Icons.inbox_outlined, 'Nothing here yet.\nAdd files in Files, or share them to this app.'))
+          else
+            for (final f in recent)
+              Card(
+                  elevation: 0,
+                  color: cs.surfaceContainerLow,
+                  margin: const EdgeInsets.symmetric(vertical: 4),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                  child: ListTile(
+                      leading: CircleAvatar(backgroundColor: cs.primaryContainer, child: Icon(Thumb.ico(p.extension(f.path).toLowerCase()), color: cs.onPrimaryContainer)),
+                      title: Text(p.basename(f.path), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(p.relative(f.parent.path, from: Store.root)),
+                      onTap: () => OpenFilex.open(f.path))),
+        ]),
+      ),
+    );
+  }
 }
 
 class SettingsPage extends StatefulWidget {
@@ -112,28 +143,44 @@ class _SettingsState extends State<SettingsPage> {
     setState(() {});
   }
 
+  void flag(String k, dynamic v) {
+    Store.d[k] = v;
+    Store.save();
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext c) => Scaffold(
-        appBar: AppBar(title: const Text('Settings')),
+        appBar: AppBar(title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w700))),
         body: ListView(children: [
           SwitchListTile(
+              secondary: const Icon(Icons.dark_mode_outlined),
               title: const Text('Dark theme'),
               value: Store.d['dark'],
               onChanged: (v) {
-                Store.d['dark'] = v;
                 Store.theme.value = v;
-                Store.save();
-                setState(() {});
+                flag('dark', v);
               }),
           SwitchListTile(
-              title: const Text('Show thumbnails (images, PDF, video)'),
+              secondary: const Icon(Icons.grid_view),
+              title: const Text('Subjects & lessons as boxes'),
+              subtitle: const Text('Off = simple lines. Classes are always boxes.'),
+              value: Store.d['grid'] == true,
+              onChanged: (v) => flag('grid', v)),
+          SwitchListTile(
+              secondary: const Icon(Icons.vertical_align_bottom),
+              title: const Text('Start lists from the bottom'),
+              subtitle: const Text('Short lists sit near your thumb.'),
+              value: Store.d['bottom'] != false,
+              onChanged: (v) => flag('bottom', v)),
+          SwitchListTile(
+              secondary: const Icon(Icons.image_outlined),
+              title: const Text('Show thumbnails'),
+              subtitle: const Text('Images, PDF first page, video first frame'),
               value: Store.d['thumbs'],
-              onChanged: (v) {
-                Store.d['thumbs'] = v;
-                Store.save();
-                setState(() {});
-              }),
+              onChanged: (v) => flag('thumbs', v)),
           ListTile(
+              leading: const Icon(Icons.palette_outlined),
               title: const Text('Theme colour'),
               subtitle: Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -141,10 +188,8 @@ class _SettingsState extends State<SettingsPage> {
                     for (var k = 0; k < Store.seeds.length; k++)
                       GestureDetector(
                           onTap: () {
-                            Store.d['seed'] = k;
                             Store.seed.value = k;
-                            Store.save();
-                            setState(() {});
+                            flag('seed', k);
                           },
                           child: CircleAvatar(
                               backgroundColor: Store.seeds[k],
@@ -152,9 +197,10 @@ class _SettingsState extends State<SettingsPage> {
                               child: Store.d['seed'] == k ? const Icon(Icons.check, color: Colors.white, size: 16) : null))
                   ]))),
           ListTile(
+              leading: const Icon(Icons.folder_outlined),
               title: const Text('Storage folder (tap to choose)'),
               subtitle: Text(Store.root),
-              trailing: IconButton(icon: const Icon(Icons.edit), onPressed: () => ask(c, 'Storage folder', put, Store.root)),
+              trailing: IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => ask(c, 'Storage folder', put, Store.root)),
               onTap: () async {
                 if (!await Store.ensureStorage()) return;
                 final r = await FilePicker.platform.getDirectoryPath();
@@ -163,4 +209,3 @@ class _SettingsState extends State<SettingsPage> {
         ]),
       );
 }
-

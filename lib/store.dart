@@ -139,3 +139,100 @@ class LP extends StatelessWidget {
       child: child);
 }
 
+
+String sz(File f) {
+  try {
+    final b = f.lengthSync();
+    if (b < 1024) return '$b B';
+    if (b < 1048576) return '${(b / 1024).toStringAsFixed(0)} KB';
+    return '${(b / 1048576).toStringAsFixed(1)} MB';
+  } catch (_) {
+    return '';
+  }
+}
+
+Widget emptyState(IconData i, String t) => Center(
+    child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(i, size: 72, color: Colors.grey.shade400),
+          const SizedBox(height: 12),
+          Text(t, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, fontSize: 15)),
+        ])));
+
+List<T> rowsReversed<T>(List<T> l, int n) {
+  final out = <T>[];
+  for (var i = ((l.length - 1) ~/ n) * n; i >= 0; i -= n) {
+    out.addAll(l.skip(i).take(n));
+  }
+  return out;
+}
+
+/// Lists/grids that start from the bottom (near your thumb); order stays top-to-bottom.
+Widget flow(List<Widget> items, {int cols = 1, double ratio = 1}) {
+  final up = Store.d['bottom'] != false;
+  if (cols == 1) {
+    return ListView(reverse: up, padding: const EdgeInsets.only(top: 8, bottom: 96), children: up ? items.reversed.toList() : items);
+  }
+  return GridView.count(
+      reverse: up,
+      crossAxisCount: cols,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 96),
+      mainAxisSpacing: 12,
+      crossAxisSpacing: 12,
+      childAspectRatio: ratio,
+      children: up ? rowsReversed(items, cols) : items);
+}
+
+class Box extends StatelessWidget {
+  final IconData icon;
+  final String title, sub;
+  final Color color;
+  final bool boxed;
+  final Widget? menu;
+  final VoidCallback onTap;
+  const Box({super.key, required this.icon, required this.title, required this.sub, required this.color, required this.boxed, required this.onTap, this.menu});
+
+  @override
+  Widget build(BuildContext c) {
+    final cs = Theme.of(c).colorScheme;
+    final bg = Color.alphaBlend(color.withAlpha(30), cs.surfaceContainerLow);
+    final av = CircleAvatar(radius: 24, backgroundColor: color.withAlpha(55), child: Icon(icon, color: color, size: 26));
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(22));
+    if (!boxed) {
+      return Card(
+          elevation: 0,
+          color: bg,
+          shape: shape,
+          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+              contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+              leading: av,
+              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17)),
+              subtitle: Text(sub),
+              trailing: menu,
+              onTap: onTap));
+    }
+    return Card(
+        elevation: 0,
+        color: bg,
+        shape: shape,
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+            onTap: onTap,
+            child: Stack(children: [
+              Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    av,
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                      Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                    ]),
+                  ])),
+              if (menu != null) Positioned(right: 0, top: 0, child: menu!),
+            ])));
+  }
+}

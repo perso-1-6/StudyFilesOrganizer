@@ -1,8 +1,19 @@
 part of 'main.dart';
 
+int countFiles(Directory d) {
+  try {
+    return d.existsSync() ? d.listSync().whereType<File>().where((f) => !p.basename(f.path).startsWith('.')).length : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+String filesLabel(int k) => k == 0 ? 'Empty' : '$k file${k == 1 ? '' : 's'}';
+
 class LevelPage extends StatefulWidget {
   final List<String> path;
-  const LevelPage(this.path, {super.key});
+  final List<String>? pick;
+  const LevelPage(this.path, {this.pick, super.key});
   @override
   State<LevelPage> createState() => _LevelState();
 }
@@ -18,6 +29,9 @@ class _LevelState extends State<LevelPage> {
   }
 
   Directory dirOf(String n) => Directory(p.joinAll([Store.root, ...w, n]));
+  void refresh(dynamic _) {
+    if (mounted) setState(() {});
+  }
 
   void add(String name) {
     final n = clean(name);
@@ -83,33 +97,72 @@ class _LevelState extends State<LevelPage> {
                 ]));
   }
 
+  String subtitle(String n) {
+    if (w.isEmpty) return '${(cl[n] as Map<String, dynamic>).length} subjects';
+    if (w.length == 1) return '${((cl[w[0]] as Map<String, dynamic>)[n] as List).length} lessons';
+    return filesLabel(countFiles(dirOf(n)));
+  }
+
+  void open(BuildContext c, String n) {
+    if (w.length == 2) {
+      if (widget.pick != null) {
+        saveShared(c, widget.pick!, [...w, n]);
+      } else {
+        Navigator.push(c, MaterialPageRoute(builder: (_) => FilesPage([...w, n]))).then(refresh);
+      }
+    } else {
+      Navigator.push(c, MaterialPageRoute(builder: (_) => LevelPage([...w, n], pick: widget.pick))).then(refresh);
+    }
+  }
+
+  Widget menu(String n) => PopupMenuButton<String>(
+      onSelected: (v) {
+        if (v == 'rename') {
+          ask(context, 'Rename $n', (x) => rename(n, x), n);
+        } else {
+          confirmRemove(n);
+        }
+      },
+      itemBuilder: (_) => const [
+            PopupMenuItem(value: 'rename', child: Text('Rename')),
+            PopupMenuItem(value: 'delete', child: Text('Remove')),
+          ]);
+
   @override
   Widget build(BuildContext c) {
     final label = ['Class', 'Subject', 'Lesson'][w.length];
+    final plural = ['classes', 'subjects', 'lessons'][w.length];
     final icon = [Icons.meeting_room, Icons.library_books, Icons.bookmark][w.length];
+    final boxed = w.isEmpty || Store.d['grid'] == true;
+    final its = items;
+    final List<Widget> cards = [
+      for (var i = 0; i < its.length; i++)
+        Box(
+            key: ValueKey(its[i]),
+            icon: icon,
+            title: its[i],
+            sub: subtitle(its[i]),
+            color: Store.seeds[i % Store.seeds.length],
+            boxed: boxed,
+            menu: menu(its[i]),
+            onTap: () => open(c, its[i]))
+    ];
+    final pick = widget.pick;
     return Scaffold(
-      appBar: AppBar(title: Text(w.isEmpty ? 'Files' : w.last), actions: [if (w.isEmpty) gear(c)]),
-      body: ListView(children: [
-        for (final n in items)
-          ListTile(
-              leading: Icon(icon),
-              title: Text(n),
-              trailing: PopupMenuButton<String>(
-                  onSelected: (v) {
-                    if (v == 'rename') {
-                      ask(c, 'Rename $n', (x) => rename(n, x), n);
-                    } else {
-                      confirmRemove(n);
-                    }
-                  },
-                  itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'rename', child: Text('Rename')),
-                        PopupMenuItem(value: 'delete', child: Text('Remove')),
-                      ]),
-              onTap: () => Navigator.push(
-                  c,
-                  MaterialPageRoute(
-                      builder: (_) => w.length == 2 ? FilesPage([...w, n]) : LevelPage([...w, n])))),
+      appBar: AppBar(
+        title: Text(pick != null ? (w.isEmpty ? 'Save to…' : w.last) : (w.isEmpty ? 'Files' : w.last), style: const TextStyle(fontWeight: FontWeight.w700)),
+        actions: [
+          if (pick != null && w.isEmpty)
+            TextButton.icon(
+                onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => DocsTab(pick: pick))),
+                icon: const Icon(Icons.badge),
+                label: const Text('Documents')),
+          if (pick == null && w.isEmpty) gear(c),
+        ],
+      ),
+      body: Column(children: [
+        if (pick != null) PickHeader(pick),
+        Expanded(child: its.isEmpty ? emptyState(icon, 'No $plural yet.\nTap + to add one') : flow(cards, cols: boxed ? 2 : 1, ratio: 1.05)),
       ]),
       floatingActionButton: FloatingActionButton.extended(
           onPressed: () => ask(c, 'New $label', add), icon: const Icon(Icons.add), label: Text('Add $label')),
@@ -118,13 +171,17 @@ class _LevelState extends State<LevelPage> {
 }
 
 class DocsTab extends StatefulWidget {
-  const DocsTab({super.key});
+  final List<String>? pick;
+  const DocsTab({this.pick, super.key});
   @override
   State<DocsTab> createState() => _DocsState();
 }
 
 class _DocsState extends State<DocsTab> {
   List get cats => Store.d['cats'];
+  void refresh(dynamic _) {
+    if (mounted) setState(() {});
+  }
 
   void rename(String n, String name) {
     final nn = clean(name);
@@ -157,37 +214,58 @@ class _DocsState extends State<DocsTab> {
                 ]));
   }
 
-  @override
-  Widget build(BuildContext c) => Scaffold(
-        appBar: AppBar(title: const Text('Documents'), actions: [gear(c)]),
-        body: ListView(children: [
-          for (final n in List<String>.from(cats))
-            ListTile(
-                leading: const Icon(Icons.folder_special),
-                title: Text(n),
-                trailing: PopupMenuButton<String>(
-                    onSelected: (v) {
-                      if (v == 'rename') {
-                        ask(c, 'Rename $n', (x) => rename(n, x), n);
-                      } else {
-                        confirmRemove(n);
-                      }
-                    },
-                    itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'rename', child: Text('Rename')),
-                          PopupMenuItem(value: 'delete', child: Text('Remove')),
-                        ]),
-                onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => FilesPage(['Documents', n], grid: true))))
-        ]),
-        floatingActionButton: FloatingActionButton.extended(
-            onPressed: () => ask(c, 'New category', (n) {
-                  final nn = clean(n);
-                  if (nn.isNotEmpty && !cats.contains(nn)) cats.add(nn);
-                  Store.save();
-                  setState(() {});
-                }),
-            icon: const Icon(Icons.add),
-            label: const Text('Category')),
-      );
-}
+  Widget menu(String n) => PopupMenuButton<String>(
+      onSelected: (v) {
+        if (v == 'rename') {
+          ask(context, 'Rename $n', (x) => rename(n, x), n);
+        } else {
+          confirmRemove(n);
+        }
+      },
+      itemBuilder: (_) => const [
+            PopupMenuItem(value: 'rename', child: Text('Rename')),
+            PopupMenuItem(value: 'delete', child: Text('Remove')),
+          ]);
 
+  @override
+  Widget build(BuildContext c) {
+    final pick = widget.pick;
+    final list = List<String>.from(cats);
+    final List<Widget> cards = [
+      for (var i = 0; i < list.length; i++)
+        Box(
+            key: ValueKey(list[i]),
+            icon: Icons.folder_special,
+            title: list[i],
+            sub: filesLabel(countFiles(Directory(p.join(Store.root, 'Documents', list[i])))),
+            color: Store.seeds[i % Store.seeds.length],
+            boxed: true,
+            menu: menu(list[i]),
+            onTap: () {
+              if (pick != null) {
+                saveShared(c, pick, ['Documents', list[i]]);
+              } else {
+                Navigator.push(c, MaterialPageRoute(builder: (_) => FilesPage(['Documents', list[i]], grid: true))).then(refresh);
+              }
+            })
+    ];
+    return Scaffold(
+      appBar: AppBar(
+          title: Text(pick != null ? 'Choose category' : 'Documents', style: const TextStyle(fontWeight: FontWeight.w700)),
+          actions: [if (pick == null) gear(c)]),
+      body: Column(children: [
+        if (pick != null) PickHeader(pick),
+        Expanded(child: list.isEmpty ? emptyState(Icons.folder_special, 'No categories yet.\nTap + to add one') : flow(cards, cols: 2, ratio: 1.05)),
+      ]),
+      floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => ask(c, 'New category', (n) {
+                final nn = clean(n);
+                if (nn.isNotEmpty && !cats.contains(nn)) cats.add(nn);
+                Store.save();
+                setState(() {});
+              }),
+          icon: const Icon(Icons.add),
+          label: const Text('Category')),
+    );
+  }
+}

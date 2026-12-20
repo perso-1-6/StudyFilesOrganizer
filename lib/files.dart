@@ -220,21 +220,46 @@ class _FilesState extends State<FilesPage> {
 
   Widget tile(File f) {
     final n = nm(f);
+    final cs = Theme.of(context).colorScheme;
+    final on = sel.contains(n);
     final Widget t = widget.grid
         ? GestureDetector(
             onTap: () => tap(n, f),
             child: Stack(children: [
               Column(children: [
-                Expanded(child: SizedBox.expand(child: ClipRect(child: Thumb(f, 160, show, key: ValueKey(f.path))))),
-                Text(n, maxLines: 1, overflow: TextOverflow.ellipsis)
+                Expanded(
+                    child: SizedBox.expand(
+                        child: Container(
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(16)),
+                            foregroundDecoration: on ? BoxDecoration(border: Border.all(color: cs.primary, width: 3), borderRadius: BorderRadius.circular(16)) : null,
+                            child: Thumb(f, 160, show, key: ValueKey(f.path))))),
+                const SizedBox(height: 4),
+                Text(n, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
               ]),
               badge(n)
             ]))
-        : ListTile(
-            selected: sel.contains(n),
-            leading: SizedBox(width: 44, height: 44, child: Stack(children: [Positioned.fill(child: Thumb(f, 40, show, key: ValueKey(f.path))), badge(n)])),
-            title: Text(n),
-            onTap: () => tap(n, f));
+        : Card(
+            elevation: 0,
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            color: on ? cs.primaryContainer : cs.surfaceContainerLow,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+                leading: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Stack(children: [
+                      Positioned.fill(
+                          child: Container(
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+                              child: Thumb(f, 44, show, key: ValueKey(f.path)))),
+                      badge(n)
+                    ])),
+                title: Text(n, maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: Text(sz(f)),
+                onTap: () => tap(n, f)));
     return reorder ? KeyedSubtree(key: ValueKey(n), child: t) : LP(() => toggle(n), t, key: ValueKey(n));
   }
 
@@ -243,13 +268,13 @@ class _FilesState extends State<FilesPage> {
     final sm = sel.isNotEmpty;
     return Scaffold(
       appBar: AppBar(
-        title: Text(sm ? '${sel.length} selected' : widget.path.last),
+        title: Text(sm ? '${sel.length} selected' : widget.path.last, style: const TextStyle(fontWeight: FontWeight.w700)),
         leading: sm ? IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => sel = [])) : null,
         actions: [
           if (sm) ...[
             IconButton(icon: const Icon(Icons.share), onPressed: () => SharePlus.instance.share(ShareParams(files: selPaths.map((e) => XFile(e)).toList()))),
             IconButton(icon: const Icon(Icons.download), onPressed: download),
-            IconButton(icon: const Icon(Icons.delete), onPressed: del),
+            IconButton(icon: const Icon(Icons.delete_outline), onPressed: del),
           ],
           PopupMenuButton<String>(onSelected: menu, itemBuilder: (_) => [
                 const PopupMenuItem(value: 'all', child: Text('Select all')),
@@ -263,7 +288,7 @@ class _FilesState extends State<FilesPage> {
         ],
       ),
       body: files.isEmpty
-          ? const Center(child: Text('No files yet. Tap +'))
+          ? emptyState(widget.grid ? Icons.photo_library_outlined : Icons.folder_open, 'No files yet.\nTap + to add')
           : reorder && !widget.grid
               ? ReorderableListView(
                   onReorder: (a, b) {
@@ -273,9 +298,7 @@ class _FilesState extends State<FilesPage> {
                     setState(() {});
                   },
                   children: [for (final f in files) tile(f)])
-              : widget.grid
-                  ? GridView.count(crossAxisCount: 3, padding: const EdgeInsets.all(8), mainAxisSpacing: 8, crossAxisSpacing: 8, children: [for (final f in files) tile(f)])
-                  : ListView(children: [for (final f in files) tile(f)]),
+              : flow([for (final f in files) tile(f)], cols: widget.grid ? 3 : 1, ratio: .8),
       floatingActionButton: FloatingActionButton(
           child: const Icon(Icons.add),
           onPressed: () => showModalBottomSheet(
@@ -283,14 +306,14 @@ class _FilesState extends State<FilesPage> {
               builder: (_) => SafeArea(
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                     ListTile(
-                        leading: const Icon(Icons.create_new_folder),
+                        leading: const Icon(Icons.create_new_folder_outlined),
                         title: Text(widget.grid ? 'New category' : 'New class / subject / lesson'),
                         onTap: () {
                           Navigator.pop(c);
                           create();
                         }),
                     ListTile(
-                        leading: const Icon(Icons.photo_camera),
+                        leading: const Icon(Icons.photo_camera_outlined),
                         title: const Text('Camera (crop & save)'),
                         onTap: () {
                           Navigator.pop(c);
@@ -307,4 +330,3 @@ class _FilesState extends State<FilesPage> {
     );
   }
 }
-
