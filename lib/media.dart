@@ -8,44 +8,179 @@ class CropPage extends StatefulWidget {
 }
 
 class _CropState extends State<CropPage> {
-  late Uint8List data = widget.data;
-  final ctl = CropController();
-  int ver = 0;
-  bool busy = false;
+  ui.Image? img;
+  double s = 1;
+  Offset t = Offset.zero;
+  Rect box = Rect.zero;
+  Size vp = Size.zero;
+  bool ready = false;
+  String? hit;
+  Offset f0 = Offset.zero, t0 = Offset.zero;
+  double s0 = 1;
+  Rect box0 = Rect.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final codec = await ui.instantiateImageCodec(widget.data);
+    final fr = await codec.getNextFrame();
+    img = fr.image;
+    ready = false;
+    if (mounted) setState(() {});
+  }
+
+  void squareBox() {
+    final side = math.min(vp.width, vp.height) * .8;
+    box = Rect.fromCenter(center: Offset(vp.width / 2, vp.height / 2), width: side, height: side);
+  }
+
+  void fit() {
+    final iw = img!.width.toDouble(), ih = img!.height.toDouble();
+    s = math.min(vp.width / iw, vp.height / ih);
+    t = Offset((vp.width - iw * s) / 2, (vp.height - ih * s) / 2);
+    final side = math.min(iw * s, ih * s) * .9;
+    box = Rect.fromCenter(center: Offset(vp.width / 2, vp.height / 2), width: side, height: side);
+    ready = true;
+  }
+
+  String? hitTest(Offset q) {
+    const cr = 34.0, ed = 26.0;
+    final b = box;
+    if ((q - b.topLeft).distance < cr) return 'tl';
+    if ((q - b.topRight).distance < cr) return 'tr';
+    if ((q - b.bottomLeft).distance < cr) return 'bl';
+    if ((q - b.bottomRight).distance < cr) return 'br';
+    if ((q.dy - b.top).abs() < ed && q.dx > b.left && q.dx < b.right) return 't';
+    if ((q.dy - b.bottom).abs() < ed && q.dx > b.left && q.dx < b.right) return 'b';
+    if ((q.dx - b.left).abs() < ed && q.dy > b.top && q.dy < b.bottom) return 'l';
+    if ((q.dx - b.right).abs() < ed && q.dy > b.top && q.dy < b.bottom) return 'r';
+    return null;
+  }
+
+  void onStart(ScaleStartDetails d) {
+    hit = d.pointerCount == 1 ? hitTest(d.localFocalPoint) : null;
+    f0 = d.localFocalPoint;
+    s0 = s;
+    t0 = t;
+    box0 = box;
+  }
+
+  void onUpdate(ScaleUpdateDetails d) {
+    final h = hit;
+    if (h != null) {
+      final dx = d.localFocalPoint.dx - f0.dx, dy = d.localFocalPoint.dy - f0.dy;
+      var l = box0.left, tp = box0.top, r = box0.right, b = box0.bottom;
+      if (h.contains('l')) l = (box0.left + dx).clamp(0.0, box0.right - 60).toDouble();
+      if (h.contains('r')) r = (box0.right + dx).clamp(box0.left + 60, vp.width).toDouble();
+      if (h.contains('t')) tp = (box0.top + dy).clamp(0.0, box0.bottom - 60).toDouble();
+      if (h.contains('b')) b = (box0.bottom + dy).clamp(box0.top + 60, vp.height).toDouble();
+      setState(() => box = Rect.fromLTRB(l, tp, r, b));
+    } else {
+      final ns = (s0 * d.scale).clamp(0.05, 20.0).toDouble();
+      final fi = (f0 - t0) / s0;
+      setState(() {
+        s = ns;
+        t = d.localFocalPoint - fi * ns;
+      });
+    }
+  }
 
   Future<void> rotate() async {
-    setState(() => busy = true);
-    try {
-      final img = await decodeImageFromList(data);
-      final rec = ui.PictureRecorder();
-      final cv = ui.Canvas(rec);
-      cv.translate(img.height.toDouble(), 0);
-      cv.rotate(math.pi / 2);
-      cv.drawImage(img, ui.Offset.zero, ui.Paint());
-      final out = await rec.endRecording().toImage(img.height, img.width);
-      final bd = await out.toByteData(format: ui.ImageByteFormat.png);
-      if (bd != null) data = bd.buffer.asUint8List();
-      ver++;
-    } catch (_) {}
-    if (mounted) setState(() => busy = false);
+    final im = img!;
+    final rec = ui.PictureRecorder();
+    final cv = ui.Canvas(rec);
+    cv.translate(im.height.toDouble(), 0);
+    cv.rotate(math.pi / 2);
+    cv.drawImage(im, Offset.zero, ui.Paint());
+    img = await rec.endRecording().toImage(im.height, im.width);
+    ready = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> done() async {
+    final im = img!;
+    var src = Rect.fromLTRB((box.left - t.dx) / s, (box.top - t.dy) / s, (box.right - t.dx) / s, (box.bottom - t.dy) / s);
+    src = src.intersect(Rect.fromLTWH(0, 0, im.width.toDouble(), im.height.toDouble()));
+    if (src.width < 2 || src.height < 2) {
+      toast(context, 'Move the picture under the crop box first');
+      return;
+    }
+    final k = math.min(1.0, 3000 / math.max(src.width, src.height));
+    final ow = (src.width * k).round(), oh = (src.height * k).round();
+    final rec = ui.PictureRecorder();
+    ui.Canvas(rec).drawImageRect(im, src, Rect.fromLTWH(0, 0, ow.toDouble(), oh.toDouble()), ui.Paint()..filterQuality = FilterQuality.high);
+    final out = await rec.endRecording().toImage(ow, oh);
+    final bd = await out.toByteData(format: ui.ImageByteFormat.png);
+    if (bd != null && mounted) Navigator.pop(context, bd.buffer.asUint8List());
   }
 
   @override
   Widget build(BuildContext c) => Scaffold(
-        appBar: AppBar(title: const Text('Crop'), actions: [
-          IconButton(icon: const Icon(Icons.rotate_right), onPressed: busy ? null : rotate),
-          IconButton(icon: const Icon(Icons.check), onPressed: () => ctl.crop()),
+        backgroundColor: Colors.black,
+        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: const Text('Crop'), actions: [
+          IconButton(tooltip: 'Square', icon: const Icon(Icons.crop_square), onPressed: img == null ? null : () => setState(squareBox)),
+          IconButton(tooltip: 'Rotate', icon: const Icon(Icons.rotate_right), onPressed: img == null ? null : rotate),
+          IconButton(tooltip: 'Done', icon: const Icon(Icons.check), onPressed: img == null ? null : done),
         ]),
-        body: busy
+        body: img == null
             ? const Center(child: CircularProgressIndicator())
-            : Crop(
-                key: ValueKey(ver),
-                image: data,
-                controller: ctl,
-                onCropped: (r) {
-                  if (r is CropSuccess) Navigator.pop(c, r.croppedImage);
-                }),
+            : LayoutBuilder(builder: (_, cs) {
+                final size = Size(cs.maxWidth, cs.maxHeight);
+                if (!ready || vp != size) {
+                  vp = size;
+                  fit();
+                }
+                return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onScaleStart: onStart,
+                    onScaleUpdate: onUpdate,
+                    child: CustomPaint(size: size, painter: CropPainter(img!, s, t, box)));
+              }),
       );
+}
+
+class CropPainter extends CustomPainter {
+  final ui.Image img;
+  final double s;
+  final Offset t;
+  final Rect box;
+  CropPainter(this.img, this.s, this.t, this.box);
+
+  @override
+  void paint(Canvas c, Size size) {
+    c.save();
+    c.translate(t.dx, t.dy);
+    c.scale(s);
+    c.drawImage(img, Offset.zero, Paint()..filterQuality = FilterQuality.medium);
+    c.restore();
+    c.drawPath(Path()..fillType = PathFillType.evenOdd..addRect(Offset.zero & size)..addRect(box), Paint()..color = Colors.black54);
+    c.drawRect(box, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 2);
+    final g = Paint()..color = Colors.white54..strokeWidth = 1;
+    for (var i = 1; i < 3; i++) {
+      final x = box.left + box.width * i / 3, y = box.top + box.height * i / 3;
+      c.drawLine(Offset(x, box.top), Offset(x, box.bottom), g);
+      c.drawLine(Offset(box.left, y), Offset(box.right, y), g);
+    }
+    final w = Paint()..color = Colors.white;
+    for (final o in [box.topLeft, box.topRight, box.bottomLeft, box.bottomRight]) {
+      c.drawCircle(o, 11, w);
+    }
+    for (final r in [
+      Rect.fromCenter(center: Offset(box.center.dx, box.top), width: 40, height: 7),
+      Rect.fromCenter(center: Offset(box.center.dx, box.bottom), width: 40, height: 7),
+      Rect.fromCenter(center: Offset(box.left, box.center.dy), width: 7, height: 40),
+      Rect.fromCenter(center: Offset(box.right, box.center.dy), width: 7, height: 40),
+    ]) {
+      c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(4)), w);
+    }
+  }
+
+  @override
+  bool shouldRepaint(CropPainter o) => true;
 }
 
 class Thumb extends StatefulWidget {

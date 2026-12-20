@@ -10,11 +10,13 @@ Future<void> saveShared(BuildContext ctx, List<String> paths, List<String> sub) 
     }
     final dir = Directory(p.joinAll([Store.root, ...sub]));
     await dir.create(recursive: true);
-    for (final s in paths) {
-      await File(s).copy(uniqIn(dir.path, p.basename(s)));
+    final dups = await copyAll(paths, dir);
+    if (dups.length == paths.length) {
+      m.showSnackBar(SnackBar(content: Text(dupMsg(dups))));
+      return;
     }
     nav.popUntil((r) => r.isFirst);
-    m.showSnackBar(SnackBar(content: Text('Saved to ${sub.join(' / ')}')));
+    m.showSnackBar(SnackBar(content: Text(dups.isEmpty ? 'Saved to ${sub.join(' / ')}' : 'Saved. ${dupMsg(dups)}')));
   } catch (e) {
     m.showSnackBar(SnackBar(content: Text('Error: $e')));
   }

@@ -15,7 +15,7 @@ class _FilesState extends State<FilesPage> {
   bool reorder = false;
   bool sorting = false;
   Map<String, dynamic> get orders => Store.d['order'];
-  bool get show => Store.d['thumbs'] == true || widget.grid;
+  bool get show => widget.grid ? Store.d['certThumbs'] != false : Store.d['thumbs'] == true;
   String nm(File f) => p.basename(f.path);
   List<String> get selPaths => sel.map((n) => p.join(dir.path, n)).toList();
 
@@ -66,11 +66,9 @@ class _FilesState extends State<FilesPage> {
   }
 
   Future<void> addPaths(List<String> src) => guard(() async {
-        await dir.create(recursive: true);
-        for (final s in src) {
-          await File(s).copy(uniqIn(dir.path, p.basename(s)));
-        }
+        final d = await copyAll(src, dir);
         load();
+        if (d.isNotEmpty) msg(dupMsg(d));
       });
 
   Future<void> camera() async {
@@ -95,25 +93,17 @@ class _FilesState extends State<FilesPage> {
   Future<void> paste() => guard(() async {
         final c = Store.clip;
         if (c == null) return;
-        await dir.create(recursive: true);
-        for (final s in c.paths) {
-          await File(s).copy(uniqIn(dir.path, p.basename(s)));
-          if (c.move) {
-            await File(s).delete();
-            Store.prune(File(s).parent);
-          }
-        }
+        final d = await copyAll(c.paths, dir, move: c.move);
         Store.clip = null;
         load();
+        if (d.isNotEmpty) msg(dupMsg(d));
       });
 
   Future<void> download() => guard(() async {
-        for (final s in selPaths) {
-          await File(s).copy(uniqIn('/storage/emulated/0/Download', p.basename(s)));
-        }
-        msg('Saved to your Download folder');
+        final d = await copyAll(selPaths, Directory('/storage/emulated/0/Download'));
         sel = [];
         setState(() {});
+        msg(d.isEmpty ? 'Saved to your Download folder' : dupMsg(d));
       });
 
   Future<void> del() async {
@@ -191,7 +181,12 @@ class _FilesState extends State<FilesPage> {
         if (sel.length != 1) return;
         ask(context, 'Rename', (n) {
           guard(() async {
-            File(p.join(dir.path, sel[0])).renameSync(p.join(dir.path, clean(n)));
+            final t = p.join(dir.path, clean(n));
+            if (File(t).existsSync()) {
+              msg('A file named "${clean(n)}" already exists. Choose a different name.');
+              return;
+            }
+            File(p.join(dir.path, sel[0])).renameSync(t);
             sel = [];
             load();
           });
@@ -280,7 +275,7 @@ class _FilesState extends State<FilesPage> {
     if (sorting || sel.isNotEmpty) {
       toggle(n);
     } else {
-      OpenFilex.open(f.path);
+      openFile(context, f, siblings: files);
     }
   }
 

@@ -4,7 +4,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:crop_your_image/crop_your_image.dart';
+import 'package:archive/archive.dart' as ar;
+import 'package:photo_view/photo_view.dart';
+import 'package:photo_view/photo_view_gallery.dart';
+import 'package:video_player/video_player.dart';
+import 'package:xml/xml.dart' as xml;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +28,8 @@ part 'levels.dart';
 part 'media.dart';
 part 'files.dart';
 part 'receive.dart';
+part 'viewers.dart';
+part 'browse.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,6 +49,6 @@ class MyApp extends StatelessWidget {
               colorSchemeSeed: Store.seeds[Store.seed.value],
               brightness: Store.theme.value ? Brightness.dark : Brightness.light,
               appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0)),
-          home: const Shell()));
+          home: const SplashPage()));
 }
 

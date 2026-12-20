@@ -18,7 +18,7 @@ class Store {
     _f = File(p.join(dir.path, 'settings.json'));
     if (await _f.exists()) d = jsonDecode(await _f.readAsString());
     d.putIfAbsent('root', () => '/storage/emulated/0/Download/StudyFilesOrganizer');
-    d.putIfAbsent('thumbs', () => false);
+    d.putIfAbsent('thumbs', () => true);
     d.putIfAbsent('dark', () => false);
     d.putIfAbsent('seed', () => 0);
     d.putIfAbsent('order', () => {});
@@ -28,6 +28,10 @@ class Store {
             c: {for (final s in ['Maths', 'Physics', 'Chem']) s: ['1', '2', '3']}
         });
     d = jsonDecode(jsonEncode(d));
+    if (d['mig2'] != true) {
+      d['thumbs'] = true;
+      d['mig2'] = true;
+    }
     theme.value = d['dark'];
     seed.value = d['seed'];
   }
@@ -230,4 +234,34 @@ class Box extends StatelessWidget {
               if (menu != null) Positioned(right: 0, top: 0, child: menu!),
             ])));
   }
+}
+
+const kImg = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.wbmp', '.heic', '.heif', '.ico'];
+const kVid = ['.mp4', '.mkv', '.mov', '.webm', '.avi', '.3gp', '.m4v', '.flv', '.wmv', '.ts', '.mpg', '.mpeg'];
+const kDoc = ['.doc', '.docx', '.xls', '.xlsx', '.xlsm', '.ppt', '.pptx', '.txt', '.csv', '.rtf', '.odt', '.ods', '.md'];
+const kTxt = ['.txt', '.csv', '.md', '.json', '.log', '.xml', '.html', '.ini'];
+
+void toast(BuildContext c, String m) => ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
+
+String dupMsg(List<String> d) => d.length == 1
+    ? 'A file named "${d.first}" already exists here. Rename it and try again.'
+    : '${d.length} files were skipped because those names already exist: ${d.join(', ')}';
+
+/// Copies (or moves) files into [dir]. Files whose name already exists are skipped and returned.
+Future<List<String>> copyAll(List<String> srcs, Directory dir, {bool move = false}) async {
+  await dir.create(recursive: true);
+  final dups = <String>[];
+  for (final s in srcs) {
+    final t = p.join(dir.path, p.basename(s));
+    if (File(t).existsSync()) {
+      dups.add(p.basename(s));
+      continue;
+    }
+    await File(s).copy(t);
+    if (move) {
+      await File(s).delete();
+      Store.prune(File(s).parent);
+    }
+  }
+  return dups;
 }

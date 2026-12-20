@@ -109,7 +109,11 @@ class _LevelState extends State<LevelPage> {
 
   void add(String name) {
     final n = clean(name);
-    if (n.isEmpty || items.contains(n)) return;
+    if (n.isEmpty) return;
+    if (items.contains(n)) {
+      toast(context, '"$n" already exists. Choose a different name.');
+      return;
+    }
     if (w.isEmpty) {
       newClass(n);
     } else if (w.length == 1) {
@@ -124,7 +128,11 @@ class _LevelState extends State<LevelPage> {
 
   void rename(String n, String name) {
     final nn = clean(name);
-    if (nn.isEmpty || nn == n || items.contains(nn)) return;
+    if (nn.isEmpty || nn == n) return;
+    if (items.contains(nn)) {
+      toast(context, '"$nn" already exists. Choose a different name.');
+      return;
+    }
     if (w.isEmpty) {
       renameKey(cl, n, nn);
     } else if (w.length == 1) {
@@ -276,7 +284,11 @@ class _DocsState extends State<DocsTab> {
 
   void rename(String n, String name) {
     final nn = clean(name);
-    if (nn.isEmpty || cats.contains(nn)) return;
+    if (nn.isEmpty) return;
+    if (cats.contains(nn)) {
+      toast(context, '"$nn" already exists. Choose a different name.');
+      return;
+    }
     cats[cats.indexOf(n)] = nn;
     try {
       final d = Directory(p.join(Store.root, 'Documents', n));
@@ -351,7 +363,13 @@ class _DocsState extends State<DocsTab> {
       floatingActionButton: FloatingActionButton.extended(
           onPressed: () => ask(c, 'New category', (n) {
                 final nn = clean(n);
-                if (nn.isNotEmpty && !cats.contains(nn)) cats.add(nn);
+                if (nn.isNotEmpty) {
+                  if (cats.contains(nn)) {
+                    toast(c, '"$nn" already exists. Choose a different name.');
+                  } else {
+                    cats.add(nn);
+                  }
+                }
                 Store.save();
                 setState(() {});
               }),
