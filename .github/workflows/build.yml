@@ -16,6 +16,14 @@ jobs:
           channel: stable
       - name: Generate Android project
         run: flutter create --org com.study --project-name study_files_organizer --platforms android .
+      - name: Use Android SDK 37 (needed by receive_sharing_intent)
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-37" || true
+          for f in android/app/build.gradle.kts android/app/build.gradle; do
+            if [ -f "$f" ]; then sed -i -E 's/compileSdk(Version)?[ =]+flutter\.compileSdkVersion/compileSdk = 37/' "$f"; fi
+          done
+          grep -n compileSdk android/app/build.gradle*
       - name: Patch manifest (storage permission and share-to-app)
         run: |
           python3 - <<'PY'
