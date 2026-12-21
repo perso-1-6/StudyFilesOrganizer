@@ -39,6 +39,7 @@ class _LevelState extends State<LevelPage> {
   List<String> ord = [];
 
   void toggleOrd(String n) {
+    HapticFeedback.selectionClick();
     if (ord.contains(n)) {
       ord.remove(n);
     } else {
@@ -263,7 +264,7 @@ class _LevelState extends State<LevelPage> {
         if (pick != null) PickHeader(pick),
         Expanded(child: its.isEmpty ? emptyState(icon, 'No $plural yet.\nTap + to add one') : flow(cards, cols: boxed ? 2 : 1, ratio: 1.05)),
       ]),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton.extended(heroTag: null, 
           onPressed: () => ask(c, 'New $label', add), icon: const Icon(Icons.add), label: Text('Add $label')),
     );
   }
@@ -360,7 +361,7 @@ class _DocsState extends State<DocsTab> {
         if (pick != null) PickHeader(pick),
         Expanded(child: list.isEmpty ? emptyState(Icons.folder_special, 'No categories yet.\nTap + to add one') : flow(cards, cols: 2, ratio: 1.05)),
       ]),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton.extended(heroTag: null, 
           onPressed: () => ask(c, 'New category', (n) {
                 final nn = clean(n);
                 if (nn.isNotEmpty) {

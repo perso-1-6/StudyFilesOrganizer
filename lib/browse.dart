@@ -23,7 +23,7 @@ class _BrowseState extends State<BrowsePage> {
   List<FileSystemEntity> items = [];
   List<String> sel = [];
   bool searching = false;
-  String q = '', sort = 'name';
+  String q = '', sort = 'name', typeF = 'all';
   String? err;
   static const root = '/storage/emulated/0';
 
@@ -43,7 +43,7 @@ class _BrowseState extends State<BrowsePage> {
       final ql = q.toLowerCase();
       final l = (q.isEmpty ? widget.dir.listSync() : widget.dir.listSync(recursive: true, followLinks: false)).where((e) {
         final n = p.basename(e.path);
-        return !n.startsWith('.') && (q.isEmpty || n.toLowerCase().contains(ql));
+        return !n.startsWith('.') && (q.isEmpty || n.toLowerCase().contains(ql)) && typeOk(e);
       }).toList();
       final st = sort == 'name' ? null : {for (final e in l) e.path: e.statSync()};
       l.sort((a, b) {
@@ -61,10 +61,31 @@ class _BrowseState extends State<BrowsePage> {
     if (mounted) setState(() {});
   }
 
+  bool typeOk(FileSystemEntity e) {
+    if (typeF == 'all') return true;
+    if (e is Directory) return typeF == 'folders';
+    final x = p.extension(e.path).toLowerCase();
+    switch (typeF) {
+      case 'photos':
+        return kImg.contains(x);
+      case 'videos':
+        return kVid.contains(x);
+      case 'pdf':
+        return x == '.pdf';
+      case 'excel':
+        return ['.xls', '.xlsx', '.xlsm', '.csv', '.ods'].contains(x);
+      case 'docs':
+        return ['.doc', '.docx', '.txt', '.rtf', '.odt', '.ppt', '.pptx', '.md'].contains(x);
+      default:
+        return false;
+    }
+  }
+
   bool get sm => sel.isNotEmpty;
   List<FileSystemEntity> get chosen => items.where((e) => sel.contains(e.path)).toList();
 
   void toggle(String path) {
+    HapticFeedback.selectionClick();
     if (sel.contains(path)) {
       sel.remove(path);
     } else {
@@ -195,7 +216,8 @@ class _BrowseState extends State<BrowsePage> {
     final n = p.basename(e.path);
     final m = e.statSync().modified;
     final date = '${m.day}/${m.month}/${m.year}';
-    return ListTile(
+    return Press(
+        child: ListTile(
         selected: on,
         selectedTileColor: cs.primaryContainer,
         leading: e is File
@@ -211,7 +233,7 @@ class _BrowseState extends State<BrowsePage> {
         subtitle: Text(e is File ? '${sz(e)}  •  $date' : (q.isEmpty ? 'Folder  •  $date' : p.relative(e.parent.path, from: widget.dir.path)), maxLines: 1, overflow: TextOverflow.ellipsis),
         trailing: on ? const Icon(Icons.check_circle) : null,
         onTap: () => tap(e),
-        onLongPress: () => toggle(e.path));
+        onLongPress: () => toggle(e.path)));
   }
 
   @override
@@ -246,6 +268,22 @@ class _BrowseState extends State<BrowsePage> {
                 }),
           if (!sm)
             PopupMenuButton<String>(
+                icon: Icon(typeF == 'all' ? Icons.filter_list : Icons.filter_list_alt),
+                onSelected: (v) {
+                  typeF = v;
+                  load();
+                },
+                itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'all', child: Text('Everything')),
+                      PopupMenuItem(value: 'folders', child: Text('Folders')),
+                      PopupMenuItem(value: 'photos', child: Text('Photos')),
+                      PopupMenuItem(value: 'videos', child: Text('Videos')),
+                      PopupMenuItem(value: 'pdf', child: Text('PDFs')),
+                      PopupMenuItem(value: 'excel', child: Text('Excel')),
+                      PopupMenuItem(value: 'docs', child: Text('Documents')),
+                    ]),
+          if (!sm)
+            PopupMenuButton<String>(
                 icon: const Icon(Icons.sort),
                 onSelected: (v) {
                   sort = v;
@@ -272,7 +310,7 @@ class _BrowseState extends State<BrowsePage> {
           ? emptyState(Icons.lock_outline, err!)
           : items.isEmpty
               ? emptyState(Icons.folder_open, q.isEmpty ? 'This folder is empty' : 'No matches')
-              : ListView.builder(itemCount: items.length, itemBuilder: (_, i) => tile(items[i])),
+              : ListView.builder(itemCount: items.length, itemBuilder: (_, i) => Appear(index: i, child: tile(items[i]))),
     );
   }
 }

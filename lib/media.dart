@@ -7,22 +7,42 @@ class CropPage extends StatefulWidget {
   State<CropPage> createState() => _CropState();
 }
 
-class _CropState extends State<CropPage> {
+double clampD(double v, double lo, double hi) => hi < lo ? lo : (v < lo ? lo : (v > hi ? hi : v));
+
+class _CropState extends State<CropPage> with SingleTickerProviderStateMixin {
   ui.Image? img;
   double s = 1;
   Offset t = Offset.zero;
   Rect box = Rect.zero;
   Size vp = Size.zero;
-  bool ready = false;
+  bool ready = false, dragging = false;
   String? hit;
   Offset f0 = Offset.zero, t0 = Offset.zero;
   double s0 = 1;
-  Rect box0 = Rect.zero;
+  Rect box0 = Rect.zero, bnd = Rect.zero;
+  late final AnimationController ac = AnimationController(vsync: this, duration: const Duration(milliseconds: 260));
+  double sa = 1, sb = 1;
+  Offset ta = Offset.zero, tb = Offset.zero;
+  Rect ba = Rect.zero, bb = Rect.zero;
 
   @override
   void initState() {
     super.initState();
+    ac.addListener(() {
+      final k = Curves.easeOutCubic.transform(ac.value);
+      setState(() {
+        s = sa + (sb - sa) * k;
+        t = Offset.lerp(ta, tb, k)!;
+        box = Rect.lerp(ba, bb, k)!;
+      });
+    });
     load();
+  }
+
+  @override
+  void dispose() {
+    ac.dispose();
+    super.dispose();
   }
 
   Future<void> load() async {
@@ -33,10 +53,7 @@ class _CropState extends State<CropPage> {
     if (mounted) setState(() {});
   }
 
-  void squareBox() {
-    final side = math.min(vp.width, vp.height) * .8;
-    box = Rect.fromCenter(center: Offset(vp.width / 2, vp.height / 2), width: side, height: side);
-  }
+  Rect get imgRect => Rect.fromLTWH(t.dx, t.dy, img!.width * s, img!.height * s);
 
   void fit() {
     final iw = img!.width.toDouble(), ih = img!.height.toDouble();
@@ -45,6 +62,32 @@ class _CropState extends State<CropPage> {
     final side = math.min(iw * s, ih * s) * .9;
     box = Rect.fromCenter(center: Offset(vp.width / 2, vp.height / 2), width: side, height: side);
     ready = true;
+  }
+
+  /// Scale and position that keep the picture covering the crop box.
+  (double, Offset) cover(Rect b, double cs, Offset ct) {
+    final iw = img!.width.toDouble(), ih = img!.height.toDouble();
+    final ns = math.max(cs, math.max(b.width / iw, b.height / ih));
+    final moved = ns == cs ? ct : b.center - (b.center - ct) * (ns / cs);
+    return (ns, Offset(clampD(moved.dx, b.right - iw * ns, b.left), clampD(moved.dy, b.bottom - ih * ns, b.top)));
+  }
+
+  void animateTo(double ns, Offset nt, Rect nb) {
+    sa = s;
+    ta = t;
+    ba = box;
+    sb = ns;
+    tb = nt;
+    bb = nb;
+    ac.forward(from: 0);
+  }
+
+  void squareBox() {
+    final ir = imgRect.intersect(Offset.zero & vp);
+    final side = math.min(ir.width, ir.height) * .9;
+    final nb = Rect.fromCenter(center: ir.center, width: side, height: side);
+    final (ns, nt) = cover(nb, s, t);
+    animateTo(ns, nt, nb);
   }
 
   String? hitTest(Offset q) {
@@ -62,11 +105,14 @@ class _CropState extends State<CropPage> {
   }
 
   void onStart(ScaleStartDetails d) {
+    ac.stop();
     hit = d.pointerCount == 1 ? hitTest(d.localFocalPoint) : null;
     f0 = d.localFocalPoint;
     s0 = s;
     t0 = t;
     box0 = box;
+    bnd = imgRect.intersect(Offset.zero & vp);
+    setState(() => dragging = true);
   }
 
   void onUpdate(ScaleUpdateDetails d) {
@@ -74,18 +120,28 @@ class _CropState extends State<CropPage> {
     if (h != null) {
       final dx = d.localFocalPoint.dx - f0.dx, dy = d.localFocalPoint.dy - f0.dy;
       var l = box0.left, tp = box0.top, r = box0.right, b = box0.bottom;
-      if (h.contains('l')) l = (box0.left + dx).clamp(0.0, box0.right - 60).toDouble();
-      if (h.contains('r')) r = (box0.right + dx).clamp(box0.left + 60, vp.width).toDouble();
-      if (h.contains('t')) tp = (box0.top + dy).clamp(0.0, box0.bottom - 60).toDouble();
-      if (h.contains('b')) b = (box0.bottom + dy).clamp(box0.top + 60, vp.height).toDouble();
+      if (h.contains('l')) l = clampD(box0.left + dx, bnd.left, box0.right - 60);
+      if (h.contains('r')) r = clampD(box0.right + dx, box0.left + 60, bnd.right);
+      if (h.contains('t')) tp = clampD(box0.top + dy, bnd.top, box0.bottom - 60);
+      if (h.contains('b')) b = clampD(box0.bottom + dy, box0.top + 60, bnd.bottom);
       setState(() => box = Rect.fromLTRB(l, tp, r, b));
     } else {
-      final ns = (s0 * d.scale).clamp(0.05, 20.0).toDouble();
+      final ns = clampD(s0 * d.scale, 0.02, 40);
       final fi = (f0 - t0) / s0;
       setState(() {
         s = ns;
         t = d.localFocalPoint - fi * ns;
       });
+    }
+  }
+
+  void onEnd(ScaleEndDetails d) {
+    dragging = false;
+    final (ns, nt) = cover(box, s, t);
+    if ((ns - s).abs() > 1e-6 || (nt - t).distance > .5) {
+      animateTo(ns, nt, box);
+    } else {
+      setState(() {});
     }
   }
 
@@ -122,24 +178,27 @@ class _CropState extends State<CropPage> {
   Widget build(BuildContext c) => Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: const Text('Crop'), actions: [
-          IconButton(tooltip: 'Square', icon: const Icon(Icons.crop_square), onPressed: img == null ? null : () => setState(squareBox)),
+          IconButton(tooltip: 'Square', icon: const Icon(Icons.crop_square), onPressed: img == null ? null : squareBox),
           IconButton(tooltip: 'Rotate', icon: const Icon(Icons.rotate_right), onPressed: img == null ? null : rotate),
           IconButton(tooltip: 'Done', icon: const Icon(Icons.check), onPressed: img == null ? null : done),
         ]),
-        body: img == null
-            ? const Center(child: CircularProgressIndicator())
-            : LayoutBuilder(builder: (_, cs) {
-                final size = Size(cs.maxWidth, cs.maxHeight);
-                if (!ready || vp != size) {
-                  vp = size;
-                  fit();
-                }
-                return GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onScaleStart: onStart,
-                    onScaleUpdate: onUpdate,
-                    child: CustomPaint(size: size, painter: CropPainter(img!, s, t, box)));
-              }),
+        body: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 300),
+            child: img == null
+                ? const Center(key: ValueKey('wait'), child: CircularProgressIndicator())
+                : LayoutBuilder(key: const ValueKey('crop'), builder: (_, cs) {
+                    final size = Size(cs.maxWidth, cs.maxHeight);
+                    if (!ready || vp != size) {
+                      vp = size;
+                      fit();
+                    }
+                    return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onScaleStart: onStart,
+                        onScaleUpdate: onUpdate,
+                        onScaleEnd: onEnd,
+                        child: RepaintBoundary(child: CustomPaint(size: size, painter: CropPainter(img!, s, t, box, hit, dragging))));
+                  })),
       );
 }
 
@@ -148,35 +207,37 @@ class CropPainter extends CustomPainter {
   final double s;
   final Offset t;
   final Rect box;
-  CropPainter(this.img, this.s, this.t, this.box);
+  final String? active;
+  final bool dragging;
+  CropPainter(this.img, this.s, this.t, this.box, this.active, this.dragging);
 
   @override
   void paint(Canvas c, Size size) {
     c.save();
     c.translate(t.dx, t.dy);
     c.scale(s);
-    c.drawImage(img, Offset.zero, Paint()..filterQuality = FilterQuality.medium);
+    c.drawImage(img, Offset.zero, Paint()..filterQuality = dragging ? FilterQuality.low : FilterQuality.medium);
     c.restore();
     c.drawPath(Path()..fillType = PathFillType.evenOdd..addRect(Offset.zero & size)..addRect(box), Paint()..color = Colors.black54);
     c.drawRect(box, Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 2);
-    final g = Paint()..color = Colors.white54..strokeWidth = 1;
-    for (var i = 1; i < 3; i++) {
-      final x = box.left + box.width * i / 3, y = box.top + box.height * i / 3;
-      c.drawLine(Offset(x, box.top), Offset(x, box.bottom), g);
-      c.drawLine(Offset(box.left, y), Offset(box.right, y), g);
+    if (dragging) {
+      final g = Paint()..color = Colors.white54..strokeWidth = 1;
+      for (var i = 1; i < 3; i++) {
+        final x = box.left + box.width * i / 3, y = box.top + box.height * i / 3;
+        c.drawLine(Offset(x, box.top), Offset(x, box.bottom), g);
+        c.drawLine(Offset(box.left, y), Offset(box.right, y), g);
+      }
     }
     final w = Paint()..color = Colors.white;
-    for (final o in [box.topLeft, box.topRight, box.bottomLeft, box.bottomRight]) {
-      c.drawCircle(o, 11, w);
-    }
-    for (final r in [
-      Rect.fromCenter(center: Offset(box.center.dx, box.top), width: 40, height: 7),
-      Rect.fromCenter(center: Offset(box.center.dx, box.bottom), width: 40, height: 7),
-      Rect.fromCenter(center: Offset(box.left, box.center.dy), width: 7, height: 40),
-      Rect.fromCenter(center: Offset(box.right, box.center.dy), width: 7, height: 40),
-    ]) {
-      c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(4)), w);
-    }
+    final corners = {'tl': box.topLeft, 'tr': box.topRight, 'bl': box.bottomLeft, 'br': box.bottomRight};
+    corners.forEach((k, o) => c.drawCircle(o, active == k ? 15 : 11, w));
+    final bars = {
+      't': Rect.fromCenter(center: Offset(box.center.dx, box.top), width: 40, height: 7),
+      'b': Rect.fromCenter(center: Offset(box.center.dx, box.bottom), width: 40, height: 7),
+      'l': Rect.fromCenter(center: Offset(box.left, box.center.dy), width: 7, height: 40),
+      'r': Rect.fromCenter(center: Offset(box.right, box.center.dy), width: 7, height: 40),
+    };
+    bars.forEach((k, r) => c.drawRRect(RRect.fromRectAndRadius(active == k ? r.inflate(2) : r, const Radius.circular(4)), w));
   }
 
   @override

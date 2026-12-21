@@ -156,20 +156,26 @@ String sz(File f) {
 }
 
 Widget emptyState(IconData i, String t) => Center(
-    child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(i, size: 72, color: Colors.grey.shade400),
-          const SizedBox(height: 12),
-          Text(t, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, fontSize: 15)),
-        ])));
+    child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+        builder: (_, v, w) => Opacity(opacity: v, child: Transform.scale(scale: .9 + .1 * v, child: w)),
+        child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(i, size: 72, color: Colors.grey.shade400),
+              const SizedBox(height: 12),
+              Text(t, textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade600, fontSize: 15)),
+            ]))));
 
 /// Short lists sit at the bottom (near your thumb). Once the list fills the screen it
 /// behaves normally: first item at the top, new items added below, scroll down to see them.
 Widget flow(List<Widget> items, {int cols = 1, double ratio = 1}) {
   final up = Store.d['bottom'] != false;
+  final List<Widget> kids = [for (var i = 0; i < items.length; i++) Appear(key: items[i].key, index: i, child: items[i])];
   final Widget list = cols == 1
-      ? ListView(shrinkWrap: up, padding: const EdgeInsets.only(top: 8, bottom: 96), children: items)
+      ? ListView(shrinkWrap: up, padding: const EdgeInsets.only(top: 8, bottom: 96), children: kids)
       : GridView.count(
           shrinkWrap: up,
           crossAxisCount: cols,
@@ -177,8 +183,64 @@ Widget flow(List<Widget> items, {int cols = 1, double ratio = 1}) {
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
           childAspectRatio: ratio,
-          children: items);
+          children: kids);
   return up ? Align(alignment: Alignment.bottomCenter, child: list) : list;
+}
+
+/// Soft fade + rise for the first few items of a list.
+class Appear extends StatelessWidget {
+  final int index;
+  final Widget child;
+  const Appear({required this.index, required this.child, super.key});
+  @override
+  Widget build(BuildContext c) {
+    if (index > 10) return child;
+    final d = 40 * index;
+    final total = 300 + d;
+    return TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: Duration(milliseconds: total),
+        curve: Interval(d / total, 1, curve: Curves.easeOutCubic),
+        builder: (_, v, w) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 16 * (1 - v)), child: w)),
+        child: child);
+  }
+}
+
+/// Subtle press feedback: the item shrinks slightly while touched.
+class Press extends StatefulWidget {
+  final Widget child;
+  const Press({required this.child, super.key});
+  @override
+  State<Press> createState() => _PressState();
+}
+
+class _PressState extends State<Press> {
+  bool down = false;
+  @override
+  Widget build(BuildContext c) => Listener(
+      onPointerDown: (_) => setState(() => down = true),
+      onPointerUp: (_) => setState(() => down = false),
+      onPointerCancel: (_) => setState(() => down = false),
+      child: AnimatedScale(scale: down ? .97 : 1, duration: const Duration(milliseconds: 120), curve: Curves.easeOut, child: widget.child));
+}
+
+/// Fade + gentle scale, used for opening files, the cropper and the splash hand-off.
+Route<T> fadeRoute<T>(Widget page) => PageRouteBuilder<T>(
+    transitionDuration: const Duration(milliseconds: 320),
+    reverseTransitionDuration: const Duration(milliseconds: 260),
+    pageBuilder: (_, __, ___) => page,
+    transitionsBuilder: (_, a, __, child) {
+      final c = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+      return FadeTransition(opacity: c, child: ScaleTransition(scale: Tween(begin: .96, end: 1.0).animate(c), child: child));
+    });
+
+/// iOS-style bouncing scroll everywhere, without the Android glow.
+class SmoothScroll extends MaterialScrollBehavior {
+  const SmoothScroll();
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext c) => const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+  @override
+  Widget buildOverscrollIndicator(BuildContext c, Widget child, ScrollableDetails d) => child;
 }
 
 class Box extends StatelessWidget {
@@ -199,40 +261,42 @@ class Box extends StatelessWidget {
     final Widget av = badge == null ? av0 : Badge(label: Text('$badge'), alignment: Alignment.topLeft, child: av0);
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(22));
     if (!boxed) {
-      return Card(
-          elevation: 0,
-          color: bg,
-          shape: shape,
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-              contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
-              leading: av,
-              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17)),
-              subtitle: Text(sub),
-              trailing: menu,
-              onTap: onTap));
+      return Press(
+          child: Card(
+              elevation: 0,
+              color: bg,
+              shape: shape,
+              margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                  contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+                  leading: av,
+                  title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17)),
+                  subtitle: Text(sub),
+                  trailing: menu,
+                  onTap: onTap)));
     }
-    return Card(
-        elevation: 0,
-        color: bg,
-        shape: shape,
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-            onTap: onTap,
-            child: Stack(children: [
-              Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    av,
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
-                      Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-                    ]),
-                  ])),
-              if (menu != null) Positioned(right: 0, top: 0, child: menu!),
-            ])));
+    return Press(
+        child: Card(
+            elevation: 0,
+            color: bg,
+            shape: shape,
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+                onTap: onTap,
+                child: Stack(children: [
+                  Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                        av,
+                        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+                          Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                        ]),
+                      ])),
+                  if (menu != null) Positioned(right: 0, top: 0, child: menu!),
+                ]))));
   }
 }
 

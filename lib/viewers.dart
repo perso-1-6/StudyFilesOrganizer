@@ -39,7 +39,7 @@ void openFile(BuildContext c, File f, {List<File>? siblings}) {
     OpenFilex.open(f.path);
     return;
   }
-  Navigator.push(c, MaterialPageRoute(builder: (_) => page));
+  Navigator.push(c, fadeRoute(page));
 }
 
 PreferredSizeWidget bar(File f, {bool dark = false}) => AppBar(
@@ -75,6 +75,7 @@ class _PhotoState extends State<PhotoViewer> {
             pageController: pc,
             onPageChanged: (i) => setState(() => cur = i),
             backgroundDecoration: const BoxDecoration(color: Colors.black),
+            scrollPhysics: const BouncingScrollPhysics(),
             builder: (_, i) => PhotoViewGalleryPageOptions(
                 imageProvider: FileImage(widget.files[i]),
                 minScale: PhotoViewComputedScale.contained,
@@ -133,30 +134,51 @@ class _VideoState extends State<VideoPage> {
                   onTap: () => setState(() => showBar = !showBar),
                   child: Stack(children: [
                     Center(child: AspectRatio(aspectRatio: v.aspectRatio == 0 ? 16 / 9 : v.aspectRatio, child: VideoPlayer(vc))),
-                    if (showBar)
-                      Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: Container(
-                              color: Colors.black54,
-                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
-                              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                VideoProgressIndicator(vc, allowScrubbing: true, padding: const EdgeInsets.symmetric(vertical: 8)),
-                                Row(children: [
-                                  Text(fmt(v.position), style: const TextStyle(color: Colors.white)),
-                                  const Spacer(),
-                                  IconButton(color: Colors.white, iconSize: 32, icon: const Icon(Icons.replay_10), onPressed: () => vc.seekTo(v.position - const Duration(seconds: 10))),
-                                  IconButton(
-                                      color: Colors.white,
-                                      iconSize: 48,
-                                      icon: Icon(v.isPlaying ? Icons.pause_circle : Icons.play_circle),
-                                      onPressed: () => v.isPlaying ? vc.pause() : vc.play()),
-                                  IconButton(color: Colors.white, iconSize: 32, icon: const Icon(Icons.forward_10), onPressed: () => vc.seekTo(v.position + const Duration(seconds: 10))),
-                                  const Spacer(),
-                                  Text(fmt(v.duration), style: const TextStyle(color: Colors.white)),
-                                ]),
-                              ]))),
+                    Center(
+                        child: IgnorePointer(
+                            ignoring: v.isPlaying,
+                            child: AnimatedScale(
+                                scale: v.isPlaying ? 0 : 1,
+                                duration: const Duration(milliseconds: 240),
+                                curve: Curves.easeOutBack,
+                                child: GestureDetector(
+                                    onTap: () => vc.play(),
+                                    child: Container(
+                                        padding: const EdgeInsets.all(14),
+                                        decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                                        child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 54)))))),
+                    Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: IgnorePointer(
+                            ignoring: !showBar,
+                            child: AnimatedOpacity(
+                                opacity: showBar ? 1 : 0,
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOut,
+                                child: Container(
+                                    color: Colors.black54,
+                                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                      VideoProgressIndicator(vc, allowScrubbing: true, padding: const EdgeInsets.symmetric(vertical: 8)),
+                                      Row(children: [
+                                        Text(fmt(v.position), style: const TextStyle(color: Colors.white)),
+                                        const Spacer(),
+                                        IconButton(color: Colors.white, iconSize: 32, icon: const Icon(Icons.replay_10), onPressed: () => vc.seekTo(v.position - const Duration(seconds: 10))),
+                                        IconButton(
+                                            color: Colors.white,
+                                            iconSize: 48,
+                                            icon: AnimatedSwitcher(
+                                                duration: const Duration(milliseconds: 180),
+                                                transitionBuilder: (w, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: w)),
+                                                child: Icon(v.isPlaying ? Icons.pause_circle : Icons.play_circle, key: ValueKey(v.isPlaying))),
+                                            onPressed: () => v.isPlaying ? vc.pause() : vc.play()),
+                                        IconButton(color: Colors.white, iconSize: 32, icon: const Icon(Icons.forward_10), onPressed: () => vc.seekTo(v.position + const Duration(seconds: 10))),
+                                        const Spacer(),
+                                        Text(fmt(v.duration), style: const TextStyle(color: Colors.white)),
+                                      ]),
+                                    ]))))),
                   ])),
     );
   }

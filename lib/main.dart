@@ -48,7 +48,17 @@ class MyApp extends StatelessWidget {
               useMaterial3: true,
               colorSchemeSeed: Store.seeds[Store.seed.value],
               brightness: Store.theme.value ? Brightness.dark : Brightness.light,
-              appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0)),
+              appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0),
+              pageTransitionsTheme: const PageTransitionsTheme(builders: {
+                TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+              }),
+              popupMenuTheme: PopupMenuThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)), elevation: 6),
+              bottomSheetTheme: const BottomSheetThemeData(showDragHandle: true, shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28)))),
+              snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
+          scrollBehavior: const SmoothScroll(),
+          themeAnimationDuration: const Duration(milliseconds: 350),
+          themeAnimationCurve: Curves.easeInOut,
           home: const SplashPage()));
 }
 

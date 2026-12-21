@@ -76,7 +76,7 @@ class _FilesState extends State<FilesPage> {
     if (x == null || !mounted) return;
     final b = await x.readAsBytes();
     if (!mounted) return;
-    final out = await Navigator.push<Uint8List>(context, MaterialPageRoute(builder: (_) => CropPage(b)));
+    final out = await Navigator.push<Uint8List>(context, fadeRoute<Uint8List>(CropPage(b)));
     if (out == null) return;
     await guard(() async {
       await dir.create(recursive: true);
@@ -261,12 +261,19 @@ class _FilesState extends State<FilesPage> {
 
   Widget badge(String n) {
     final k = sel.indexOf(n);
-    return k < 0
-        ? const SizedBox()
-        : Positioned(left: 0, top: 0, child: CircleAvatar(radius: 10, child: Text('${k + 1}', style: const TextStyle(fontSize: 11))));
+    return Positioned(
+        left: 0,
+        top: 0,
+        child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            transitionBuilder: (w, a) => ScaleTransition(scale: a, child: w),
+            child: k < 0
+                ? const SizedBox.shrink(key: ValueKey(-1))
+                : CircleAvatar(key: ValueKey(k), radius: 10, child: Text('${k + 1}', style: const TextStyle(fontSize: 11)))));
   }
 
   void toggle(String n) {
+    HapticFeedback.selectionClick();
     sel.contains(n) ? sel.remove(n) : sel.add(n);
     setState(() {});
   }
@@ -283,44 +290,51 @@ class _FilesState extends State<FilesPage> {
     final n = nm(f);
     final cs = Theme.of(context).colorScheme;
     final on = sel.contains(n);
+    const dur = Duration(milliseconds: 200);
     final Widget t = widget.grid
-        ? GestureDetector(
-            onTap: () => tap(n, f),
-            child: Stack(children: [
-              Column(children: [
-                Expanded(
-                    child: SizedBox.expand(
-                        child: Container(
-                            clipBehavior: Clip.antiAlias,
-                            decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(16)),
-                            foregroundDecoration: on ? BoxDecoration(border: Border.all(color: cs.primary, width: 3), borderRadius: BorderRadius.circular(16)) : null,
-                            child: Thumb(f, 160, show, key: ValueKey(f.path))))),
-                const SizedBox(height: 4),
-                Text(n, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
-              ]),
-              badge(n)
-            ]))
-        : Card(
-            elevation: 0,
-            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            color: on ? cs.primaryContainer : cs.surfaceContainerLow,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-                leading: SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Stack(children: [
-                      Positioned.fill(
-                          child: Container(
-                              clipBehavior: Clip.antiAlias,
-                              decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
-                              child: Thumb(f, 44, show, key: ValueKey(f.path)))),
-                      badge(n)
-                    ])),
-                title: Text(n, maxLines: 2, overflow: TextOverflow.ellipsis),
-                subtitle: Text(sz(f)),
-                onTap: () => tap(n, f)));
+        ? Press(
+            child: GestureDetector(
+                onTap: () => tap(n, f),
+                child: Stack(children: [
+                  Column(children: [
+                    Expanded(
+                        child: SizedBox.expand(
+                            child: AnimatedContainer(
+                                duration: dur,
+                                curve: Curves.easeOut,
+                                clipBehavior: Clip.antiAlias,
+                                decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(16)),
+                                foregroundDecoration: BoxDecoration(border: Border.all(color: on ? cs.primary : Colors.transparent, width: 3), borderRadius: BorderRadius.circular(16)),
+                                child: Thumb(f, 160, show, key: ValueKey(f.path))))),
+                    const SizedBox(height: 4),
+                    Text(n, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                  ]),
+                  badge(n)
+                ])))
+        : Press(
+            child: AnimatedContainer(
+                duration: dur,
+                curve: Curves.easeOut,
+                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(color: on ? cs.primaryContainer : cs.surfaceContainerLow, borderRadius: BorderRadius.circular(18)),
+                child: Material(
+                    type: MaterialType.transparency,
+                    child: ListTile(
+                        leading: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Stack(children: [
+                              Positioned.fill(
+                                  child: Container(
+                                      clipBehavior: Clip.antiAlias,
+                                      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+                                      child: Thumb(f, 44, show, key: ValueKey(f.path)))),
+                              badge(n)
+                            ])),
+                        title: Text(n, maxLines: 2, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(sz(f)),
+                        onTap: () => tap(n, f)))));
     return reorder ? KeyedSubtree(key: ValueKey(n), child: t) : LP(() => toggle(n), t, key: ValueKey(n));
   }
 
@@ -365,7 +379,7 @@ class _FilesState extends State<FilesPage> {
                   },
                   children: [for (final f in files) tile(f)])
               : flow([for (final f in files) tile(f)], cols: widget.grid ? 3 : 1, ratio: .8),
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: FloatingActionButton(heroTag: null, 
           child: const Icon(Icons.add),
           onPressed: () => showModalBottomSheet(
               context: c,

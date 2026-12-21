@@ -34,7 +34,12 @@ class _ShellState extends State<Shell> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: [const HomeTab(), const LevelPage([]), const DocsTab()][i],
+        body: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (w, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .985, end: 1.0).animate(a), child: w)),
+            child: KeyedSubtree(key: ValueKey(i), child: [const HomeTab(), const LevelPage([]), const DocsTab()][i])),
         bottomNavigationBar: NavigationBar(
             selectedIndex: i,
             onDestinationSelected: (v) => setState(() => i = v),
@@ -58,15 +63,21 @@ class HomeTab extends StatefulWidget {
 
 class _HomeState extends State<HomeTab> {
   List<File> all = [];
-  String cat = 'All';
-  String q = '';
-  static const cats = <String, List<String>>{'All': [], 'Photos': kImg, 'Videos': kVid, 'PDFs': ['.pdf'], 'Documents': kDoc};
+  Map<String, FileStat> st = {};
+  String cat = 'All', q = '', size = 'any', when = 'any', sortBy = 'new';
+  final qc = TextEditingController();
+  static const xls = ['.xls', '.xlsx', '.xlsm', '.csv', '.ods'];
+  static const docs = ['.doc', '.docx', '.txt', '.rtf', '.odt', '.ppt', '.pptx', '.md'];
+  static const audio = ['.mp3', '.m4a', '.wav', '.aac', '.ogg', '.flac'];
+  static const cats = <String, List<String>>{'All': [], 'Photos': kImg, 'Videos': kVid, 'PDFs': ['.pdf'], 'Excel': xls, 'Documents': docs, 'Audio': audio};
   static const icons = <String, IconData>{
     'All': Icons.apps,
     'Photos': Icons.image,
     'Videos': Icons.videocam,
     'PDFs': Icons.picture_as_pdf,
-    'Documents': Icons.description
+    'Excel': Icons.grid_on,
+    'Documents': Icons.description,
+    'Audio': Icons.audiotrack
   };
 
   @override
@@ -75,29 +86,118 @@ class _HomeState extends State<HomeTab> {
     scan();
   }
 
+  @override
+  void dispose() {
+    qc.dispose();
+    super.dispose();
+  }
+
   void scan() {
     try {
       final d = Directory(Store.root);
       if (!d.existsSync()) {
         all = [];
+        st = {};
         return;
       }
       final l = d.listSync(recursive: true).whereType<File>().where((f) => !p.basename(f.path).startsWith('.')).toList();
-      l.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+      final m = {for (final f in l) f.path: f.statSync()};
+      l.sort((a, b) => m[b.path]!.modified.compareTo(m[a.path]!.modified));
       all = l;
+      st = m;
     } catch (_) {
       all = [];
+      st = {};
     }
   }
+
+  int get nf => (size != 'any' ? 1 : 0) + (when != 'any' ? 1 : 0) + (sortBy != 'new' ? 1 : 0);
 
   List<File> get shown {
     final ex = cats[cat] ?? const <String>[];
     final ql = q.trim().toLowerCase();
-    return all.where((f) {
-      final n = p.basename(f.path).toLowerCase();
-      if (ql.isNotEmpty && !n.contains(ql)) return false;
-      return ex.isEmpty || ex.contains(p.extension(n));
-    }).take(300).toList();
+    final now = DateTime.now();
+    final l = all.where((f) {
+      final rel = p.relative(f.path, from: Store.root).toLowerCase();
+      if (ql.isNotEmpty && !rel.contains(ql)) return false;
+      if (ex.isNotEmpty && !ex.contains(p.extension(rel))) return false;
+      final s = st[f.path];
+      if (s == null) return true;
+      if (size == 's' && s.size >= 1048576) return false;
+      if (size == 'm' && (s.size < 1048576 || s.size > 10485760)) return false;
+      if (size == 'l' && s.size <= 10485760) return false;
+      if (when != 'any') {
+        final days = when == 'd1' ? 1 : (when == 'd7' ? 7 : 30);
+        if (now.difference(s.modified).inHours > days * 24) return false;
+      }
+      return true;
+    }).toList();
+    switch (sortBy) {
+      case 'old':
+        l.sort((a, b) => st[a.path]!.modified.compareTo(st[b.path]!.modified));
+      case 'az':
+        l.sort((a, b) => p.basename(a.path).toLowerCase().compareTo(p.basename(b.path).toLowerCase()));
+      case 'big':
+        l.sort((a, b) => st[b.path]!.size.compareTo(st[a.path]!.size));
+      default:
+        break;
+    }
+    return l.take(300).toList();
+  }
+
+  void resetAll() {
+    qc.clear();
+    setState(() {
+      q = '';
+      cat = 'All';
+      size = 'any';
+      when = 'any';
+      sortBy = 'new';
+    });
+  }
+
+  void filterSheet() {
+    showModalBottomSheet(
+        context: context,
+        builder: (_) => StatefulBuilder(builder: (ctx, set) {
+              Widget group(String title, Map<String, String> opts, String cur, void Function(String) on) => Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 8, runSpacing: 4, children: [
+                      for (final e in opts.entries)
+                        ChoiceChip(
+                            label: Text(e.value),
+                            selected: cur == e.key,
+                            onSelected: (_) {
+                              on(e.key);
+                              set(() {});
+                              setState(() {});
+                            })
+                    ]),
+                  ]));
+              return SafeArea(
+                  child: ListView(shrinkWrap: true, children: [
+                group('Size', {'any': 'Any', 's': 'Under 1 MB', 'm': '1 – 10 MB', 'l': 'Over 10 MB'}, size, (v) => size = v),
+                group('Modified', {'any': 'Any time', 'd1': 'Last 24 hours', 'd7': 'Last 7 days', 'd30': 'Last 30 days'}, when, (v) => when = v),
+                group('Sort by', {'new': 'Newest', 'old': 'Oldest', 'az': 'Name A – Z', 'big': 'Largest'}, sortBy, (v) => sortBy = v),
+                Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                            onPressed: () {
+                              set(() {});
+                              setState(() {
+                                size = 'any';
+                                when = 'any';
+                                sortBy = 'new';
+                              });
+                            },
+                            child: const Text('Reset filters')))),
+              ]));
+            }));
   }
 
   @override
@@ -105,19 +205,31 @@ class _HomeState extends State<HomeTab> {
     final cs = Theme.of(c).colorScheme;
     final list = shown;
     final thumbs = Store.d['thumbs'] == true;
+    final filtered = nf > 0 || q.isNotEmpty || cat != 'All';
     return Scaffold(
       appBar: AppBar(title: const Text('Study Files', style: TextStyle(fontWeight: FontWeight.w700)), actions: [gear(c)]),
       body: RefreshIndicator(
         onRefresh: () async => setState(scan),
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
           TextField(
+              controller: qc,
               onChanged: (v) => setState(() => q = v),
               decoration: InputDecoration(
-                  hintText: 'Search files',
+                  hintText: 'Search name, class, subject or lesson',
                   prefixIcon: const Icon(Icons.search),
+                  suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (q.isNotEmpty)
+                      IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () {
+                            qc.clear();
+                            setState(() => q = '');
+                          }),
+                    IconButton(icon: Badge(isLabelVisible: nf > 0, label: Text('$nf'), child: const Icon(Icons.tune)), onPressed: filterSheet),
+                  ]),
                   filled: true,
                   fillColor: cs.surfaceContainerHigh,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                  contentPadding: EdgeInsets.zero,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(30), borderSide: BorderSide.none))),
           const SizedBox(height: 12),
           SingleChildScrollView(
@@ -126,47 +238,55 @@ class _HomeState extends State<HomeTab> {
                 for (final k in cats.keys)
                   Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                          avatar: Icon(icons[k], size: 18),
-                          label: Text(k),
-                          selected: cat == k,
-                          onSelected: (_) => setState(() => cat = k)))
+                      child: ChoiceChip(avatar: Icon(icons[k], size: 18), label: Text(k), selected: cat == k, onSelected: (_) => setState(() => cat = k)))
               ])),
           const SizedBox(height: 12),
-          Card(
-              elevation: 0,
-              color: cs.primaryContainer,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              child: ListTile(
-                  leading: Icon(Icons.sd_storage, color: cs.onPrimaryContainer),
-                  title: Text('Browse phone storage', style: TextStyle(fontWeight: FontWeight.w600, color: cs.onPrimaryContainer)),
-                  subtitle: Text('All folders, search, copy, move, rename…', style: TextStyle(color: cs.onPrimaryContainer)),
-                  trailing: Icon(Icons.chevron_right, color: cs.onPrimaryContainer),
-                  onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => BrowsePage(Directory('/storage/emulated/0')))))),
+          Press(
+              child: Card(
+                  elevation: 0,
+                  color: cs.primaryContainer,
+                  margin: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  child: ListTile(
+                      leading: Icon(Icons.sd_storage, color: cs.onPrimaryContainer),
+                      title: Text('Browse phone storage', style: TextStyle(fontWeight: FontWeight.w600, color: cs.onPrimaryContainer)),
+                      subtitle: Text('All folders, search, copy, move, rename…', style: TextStyle(color: cs.onPrimaryContainer)),
+                      trailing: Icon(Icons.chevron_right, color: cs.onPrimaryContainer),
+                      onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => BrowsePage(Directory('/storage/emulated/0'))))))),
           const SizedBox(height: 16),
-          Text(cat == 'All' && q.isEmpty ? 'Recent files (${all.length})' : '${list.length} result${list.length == 1 ? '' : 's'}',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          Row(children: [
+            Expanded(
+                child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: Text(filtered ? '${list.length} result${list.length == 1 ? '' : 's'}' : 'Recent files (${all.length})',
+                        key: ValueKey('${list.length}|$filtered'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)))),
+            if (filtered) TextButton(onPressed: resetAll, child: const Text('Clear')),
+          ]),
           const SizedBox(height: 8),
           if (list.isEmpty)
             Padding(padding: const EdgeInsets.only(top: 40), child: emptyState(Icons.search_off, 'No files found.\nAdd files in Files, or share them to this app.'))
           else
-            for (final f in list)
-              Card(
-                  elevation: 0,
-                  color: cs.surfaceContainerLow,
-                  margin: const EdgeInsets.symmetric(vertical: 4),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                  child: ListTile(
-                      leading: SizedBox(
-                          width: 46,
-                          height: 46,
-                          child: Container(
-                              clipBehavior: Clip.antiAlias,
-                              decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
-                              child: Thumb(f, 42, thumbs, key: ValueKey(f.path)))),
-                      title: Text(p.basename(f.path), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text('${p.relative(f.parent.path, from: Store.root)}  •  ${sz(f)}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onTap: () => openFile(c, f, siblings: list))),
+            for (var i = 0; i < list.length; i++)
+              Appear(
+                  key: ValueKey(list[i].path),
+                  index: i,
+                  child: Press(
+                      child: Card(
+                          elevation: 0,
+                          color: cs.surfaceContainerLow,
+                          margin: const EdgeInsets.symmetric(vertical: 4),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                          child: ListTile(
+                              leading: SizedBox(
+                                  width: 46,
+                                  height: 46,
+                                  child: Container(
+                                      clipBehavior: Clip.antiAlias,
+                                      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(12)),
+                                      child: Thumb(list[i], 42, thumbs, key: ValueKey(list[i].path)))),
+                              title: Text(p.basename(list[i].path), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: Text('${p.relative(list[i].parent.path, from: Store.root)}  •  ${sz(list[i])}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                              onTap: () => openFile(c, list[i], siblings: list))))),
         ]),
       ),
     );
@@ -311,7 +431,7 @@ class _SplashState extends State<SplashPage> with WidgetsBindingObserver {
     busy = false;
     if (!mounted) return;
     if (ok) {
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const Shell()));
+      Navigator.pushReplacement(context, fadeRoute(const Shell()));
     } else {
       setState(() => denied = true);
     }
@@ -323,18 +443,30 @@ class _SplashState extends State<SplashPage> with WidgetsBindingObserver {
             child: Padding(
                 padding: const EdgeInsets.all(32),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const AppLogo(),
+                  TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 900),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, v, w) => Opacity(opacity: v, child: Transform.scale(scale: .7 + .3 * v, child: w)),
+                      child: const AppLogo()),
                   const SizedBox(height: 24),
-                  const Text('Study Files Organizer', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700)),
+                  TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 1200),
+                      curve: const Interval(.45, 1, curve: Curves.easeOutCubic),
+                      builder: (_, v, w) => Opacity(opacity: v, child: Transform.translate(offset: Offset(0, 14 * (1 - v)), child: w)),
+                      child: const Text('Study Files Organizer', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700))),
                   const SizedBox(height: 28),
-                  if (!denied)
-                    const SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3))
-                  else ...[
-                    const Text('Storage access is needed to organise your files.', textAlign: TextAlign.center),
-                    const SizedBox(height: 16),
-                    ElevatedButton(onPressed: () => go(), child: const Text('Allow access')),
-                    TextButton(onPressed: () => openAppSettings(), child: const Text('Open settings')),
-                  ]
+                  AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 350),
+                      child: denied
+                          ? Column(key: const ValueKey('denied'), children: [
+                              const Text('Storage access is needed to organise your files.', textAlign: TextAlign.center),
+                              const SizedBox(height: 16),
+                              ElevatedButton(onPressed: () => go(), child: const Text('Allow access')),
+                              TextButton(onPressed: () => openAppSettings(), child: const Text('Open settings')),
+                            ])
+                          : const SizedBox(key: ValueKey('loading'), width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3))),
                 ]))),
       );
 }
