@@ -28,9 +28,10 @@ jobs:
             git config user.email "actions@github.com"
             git add study-release.jks
             git commit -m "Add permanent signing key [skip ci]"
-            git push origin HEAD:${{ github.ref_name }} || echo "WARNING: could not save the key to the repo"
+            git push origin HEAD:${{ github.ref_name }} || { echo "::error::Could not save the signing key to the repo. Open repo Settings > Actions > General > Workflow permissions, choose Read and write permissions, Save, then re-run this build."; exit 1; }
           fi
           ls -l study-release.jks
+          keytool -list -keystore study-release.jks -storepass "$KS_PASS" | grep -i -E "fingerprint|alias"
       - name: Generate Android project
         run: flutter create --org com.study --project-name study_files_organizer --platforms android .
       - name: Use Android SDK 37 (needed by receive_sharing_intent)
