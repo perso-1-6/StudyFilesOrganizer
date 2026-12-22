@@ -16,7 +16,12 @@ class Store {
   static Future<void> init() async {
     final dir = await getApplicationDocumentsDirectory();
     _f = File(p.join(dir.path, 'settings.json'));
-    if (await _f.exists()) d = jsonDecode(await _f.readAsString());
+    fresh = !await _f.exists();
+    if (!fresh) d = jsonDecode(await _f.readAsString());
+    fill();
+  }
+
+  static void fill() {
     d.putIfAbsent('root', () => '/storage/emulated/0/Download/StudyFilesOrganizer');
     d.putIfAbsent('thumbs', () => true);
     d.putIfAbsent('dark', () => false);
@@ -52,7 +57,36 @@ class Store {
   }
 
 
-  static Future<void> save() => _f.writeAsString(jsonEncode(d));
+  static const defRoot = '/storage/emulated/0/Download/StudyFilesOrganizer';
+  static bool fresh = false;
+
+  /// Saves settings inside the app and a hidden backup next to your files, so a reinstall can restore them.
+  static Future<void> save() async {
+    await _f.writeAsString(jsonEncode(d));
+    for (final r in {root, defRoot}) {
+      try {
+        await Directory(r).create(recursive: true);
+        await File(p.join(r, '.settings-backup.json')).writeAsString(jsonEncode(d));
+      } catch (_) {}
+    }
+  }
+
+  /// First start after a (re)install: bring back classes, subjects, lessons and settings from the backup.
+  static Future<void> restoreIfFresh() async {
+    if (!fresh) return;
+    fresh = false;
+    try {
+      final f = File(p.join(defRoot, '.settings-backup.json'));
+      if (await f.exists()) {
+        final m = jsonDecode(await f.readAsString());
+        if (m is Map<String, dynamic>) {
+          d = m;
+          fill();
+          await _f.writeAsString(jsonEncode(d));
+        }
+      }
+    } catch (_) {}
+  }
   static String get root => d['root'];
 }
 

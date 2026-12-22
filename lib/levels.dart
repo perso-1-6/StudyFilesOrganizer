@@ -257,6 +257,7 @@ class _LevelState extends State<LevelPage> {
                 onPressed: () => Navigator.push(c, MaterialPageRoute(builder: (_) => DocsTab(pick: pick))),
                 icon: const Icon(Icons.badge),
                 label: const Text('Documents')),
+          if (!sorting && pick == null) const HelpButton('structure'),
           if (!sorting && pick == null && w.isEmpty) gear(c),
         ],
       ),
@@ -356,7 +357,7 @@ class _DocsState extends State<DocsTab> {
     return Scaffold(
       appBar: AppBar(
           title: Text(pick != null ? 'Choose category' : 'Documents', style: const TextStyle(fontWeight: FontWeight.w700)),
-          actions: [if (pick == null) gear(c)]),
+          actions: [if (pick == null) const HelpButton('docs'), if (pick == null) gear(c)]),
       body: Column(children: [
         if (pick != null) PickHeader(pick),
         Expanded(child: list.isEmpty ? emptyState(Icons.folder_special, 'No categories yet.\nTap + to add one') : flow(cards, cols: 2, ratio: 1.05)),

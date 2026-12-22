@@ -258,6 +258,7 @@ class _BrowseState extends State<BrowsePage> {
                     Text(widget.dir.path, style: const TextStyle(fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ]),
         actions: [
+          if (!sm) const HelpButton('browse'),
           if (!sm)
             IconButton(
                 icon: Icon(searching ? Icons.search_off : Icons.search),

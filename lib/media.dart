@@ -178,6 +178,7 @@ class _CropState extends State<CropPage> with SingleTickerProviderStateMixin {
   Widget build(BuildContext c) => Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: const Text('Crop'), actions: [
+          const HelpButton('crop'),
           IconButton(tooltip: 'Square', icon: const Icon(Icons.crop_square), onPressed: img == null ? null : squareBox),
           IconButton(tooltip: 'Rotate', icon: const Icon(Icons.rotate_right), onPressed: img == null ? null : rotate),
           IconButton(tooltip: 'Done', icon: const Icon(Icons.check), onPressed: img == null ? null : done),

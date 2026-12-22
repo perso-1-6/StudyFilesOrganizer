@@ -350,6 +350,7 @@ class _FilesState extends State<FilesPage> {
                 })) : null,
         actions: [
           if (sorting || reorder) IconButton(icon: const Icon(Icons.check), onPressed: sorting ? finishSort : () => setState(() => reorder = false)),
+          if (!sorting && !reorder) const HelpButton('files'),
           if (!sorting && !reorder) IconButton(icon: const Icon(Icons.sort), onPressed: sortSheet),
           if (sm && !sorting) ...[
             IconButton(icon: const Icon(Icons.share), onPressed: () => SharePlus.instance.share(ShareParams(files: selPaths.map((e) => XFile(e)).toList()))),

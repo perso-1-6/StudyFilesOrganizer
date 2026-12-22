@@ -3,6 +3,7 @@ part of 'main.dart';
 String extOf(File f) => p.extension(f.path).toLowerCase();
 
 List<Widget> viewerActions(File f) => [
+      const HelpButton('viewer'),
       IconButton(icon: const Icon(Icons.share), onPressed: () => SharePlus.instance.share(ShareParams(files: [XFile(f.path)]))),
       IconButton(icon: const Icon(Icons.open_in_new), tooltip: 'Open with another app', onPressed: () => OpenFilex.open(f.path)),
     ];

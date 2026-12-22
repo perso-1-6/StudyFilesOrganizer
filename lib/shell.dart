@@ -207,7 +207,7 @@ class _HomeState extends State<HomeTab> {
     final thumbs = Store.d['thumbs'] == true;
     final filtered = nf > 0 || q.isNotEmpty || cat != 'All';
     return Scaffold(
-      appBar: AppBar(title: const Text('Study Files', style: TextStyle(fontWeight: FontWeight.w700)), actions: [gear(c)]),
+      appBar: AppBar(title: const Text('Study Files', style: TextStyle(fontWeight: FontWeight.w700)), actions: [const HelpButton('home'), gear(c)]),
       body: RefreshIndicator(
         onRefresh: () async => setState(scan),
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
@@ -316,6 +316,16 @@ class _SettingsState extends State<SettingsPage> {
   Widget build(BuildContext c) => Scaffold(
         appBar: AppBar(title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.w700))),
         body: ListView(children: [
+          ListTile(
+              leading: const Icon(Icons.help_outline),
+              title: const Text('Help & guide'),
+              subtitle: const Text('Short answers with pictures'),
+              onTap: () => Navigator.push(c, MaterialPageRoute(builder: (_) => const HelpPage()))),
+          ListTile(
+              leading: const Icon(Icons.system_update_alt),
+              title: const Text('Updates & backup'),
+              subtitle: const Text('How new versions install over the old one'),
+              onTap: () => showHelp(c, 'update')),
           SwitchListTile(
               secondary: const Icon(Icons.dark_mode_outlined),
               title: const Text('Dark theme'),
@@ -326,25 +336,25 @@ class _SettingsState extends State<SettingsPage> {
               }),
           SwitchListTile(
               secondary: const Icon(Icons.grid_view),
-              title: const Text('Subjects & lessons as boxes'),
+              title: const InfoTitle('Subjects & lessons as boxes', 'boxes'),
               subtitle: const Text('Off = simple lines. Classes are always boxes.'),
               value: Store.d['grid'] == true,
               onChanged: (v) => flag('grid', v)),
           SwitchListTile(
               secondary: const Icon(Icons.vertical_align_bottom),
-              title: const Text('Start lists from the bottom'),
+              title: const InfoTitle('Start lists from the bottom', 'bottom'),
               subtitle: const Text('Short lists sit at the bottom. Long lists scroll normally from the top.'),
               value: Store.d['bottom'] != false,
               onChanged: (v) => flag('bottom', v)),
           SwitchListTile(
               secondary: const Icon(Icons.image_outlined),
-              title: const Text('Show thumbnails'),
+              title: const InfoTitle('Show thumbnails', 'thumbs'),
               subtitle: const Text('Images, PDF first page, video first frame'),
               value: Store.d['thumbs'],
               onChanged: (v) => flag('thumbs', v)),
           SwitchListTile(
               secondary: const Icon(Icons.badge_outlined),
-              title: const Text('Certificate thumbnails'),
+              title: const InfoTitle('Certificate thumbnails', 'certthumbs'),
               subtitle: const Text('Previews in the Documents tab'),
               value: Store.d['certThumbs'] != false,
               onChanged: (v) => flag('certThumbs', v)),
@@ -367,7 +377,7 @@ class _SettingsState extends State<SettingsPage> {
                   ]))),
           ListTile(
               leading: const Icon(Icons.folder_outlined),
-              title: const Text('Storage folder (tap to choose)'),
+              title: const InfoTitle('Storage folder (tap to choose)', 'storage'),
               subtitle: Text(Store.root),
               trailing: IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => ask(c, 'Storage folder', put, Store.root)),
               onTap: () async {
@@ -428,6 +438,7 @@ class _SplashState extends State<SplashPage> with WidgetsBindingObserver {
     busy = true;
     if (delay) await Future.delayed(const Duration(milliseconds: 1600));
     final ok = await Store.ensureStorage();
+    if (ok) await Store.restoreIfFresh();
     busy = false;
     if (!mounted) return;
     if (ok) {

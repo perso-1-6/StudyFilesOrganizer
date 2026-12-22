@@ -30,6 +30,7 @@ part 'files.dart';
 part 'receive.dart';
 part 'viewers.dart';
 part 'browse.dart';
+part 'help.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,7 +50,7 @@ class MyApp extends StatelessWidget {
               colorSchemeSeed: Store.seeds[Store.seed.value],
               brightness: Store.theme.value ? Brightness.dark : Brightness.light,
               appBarTheme: const AppBarTheme(centerTitle: false, scrolledUnderElevation: 0),
-              pageTransitionsTheme: const PageTransitionsTheme(builders: {
+              pageTransitionsTheme: PageTransitionsTheme(builders: {
                 TargetPlatform.android: CupertinoPageTransitionsBuilder(),
                 TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
               }),
