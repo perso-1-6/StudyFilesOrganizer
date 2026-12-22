@@ -8,8 +8,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      KS_FILE: ${{ github.workspace }}/study-release.jks
-      KS_PASS: studyfiles123
+      SIGNING_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
+      KS_PASS: ${{ secrets.SIGNING_PASSPHRASE }}
       KS_ALIAS: study
     steps:
       - uses: actions/checkout@v4
@@ -20,18 +20,40 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Permanent signing key (made once, reused so new versions install over the old app)
+      - name: Signing key (stored encrypted, passphrase only in GitHub Secrets)
         run: |
-          if [ ! -f study-release.jks ]; then
-            keytool -genkeypair -keystore study-release.jks -storepass "$KS_PASS" -keypass "$KS_PASS" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Study Files Organizer"
+          if [ -z "$SIGNING_PASSPHRASE" ]; then
+            echo "::error::Secret SIGNING_PASSPHRASE is missing. Repo Settings > Secrets and variables > Actions > New repository secret. Name: SIGNING_PASSPHRASE. Value: a long passphrase you keep safe."
+            exit 1
+          fi
+          KS="$RUNNER_TEMP/study-release.p12"
+          CHANGED=""
+          if [ -f study-release.jks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in study-release.jks.enc -out "$KS" -pass env:SIGNING_PASSPHRASE
+          elif [ -f study-release.jks ]; then
+            echo "Re-protecting the existing key: same key, new password, no longer stored in plain form"
+            keytool -importkeystore -noprompt -srckeystore study-release.jks -srcstorepass studyfiles123 -srcalias study -destkeystore "$KS" -deststoretype PKCS12 -deststorepass "$SIGNING_PASSPHRASE" -destalias study
+          else
+            echo "Creating a new signing key"
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -storepass "$SIGNING_PASSPHRASE" -keypass "$SIGNING_PASSPHRASE" -alias study -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Study Files Organizer"
+          fi
+          if [ ! -f study-release.jks.enc ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$KS" -out study-release.jks.enc -pass env:SIGNING_PASSPHRASE
+            git add study-release.jks.enc
+            CHANGED=1
+          fi
+          if [ -f study-release.jks ]; then
+            git rm -q study-release.jks
+            CHANGED=1
+          fi
+          if [ -n "$CHANGED" ]; then
             git config user.name "github-actions"
             git config user.email "actions@github.com"
-            git add study-release.jks
-            git commit -m "Add permanent signing key [skip ci]"
-            git push origin HEAD:${{ github.ref_name }} || { echo "::error::Could not save the signing key to the repo. Open repo Settings > Actions > General > Workflow permissions, choose Read and write permissions, Save, then re-run this build."; exit 1; }
+            git commit -m "Store signing key encrypted [skip ci]"
+            git push origin HEAD:${{ github.ref_name }} || { echo "::error::Could not save the encrypted key. Repo Settings > Actions > General > Workflow permissions > Read and write, then re-run."; exit 1; }
           fi
-          ls -l study-release.jks
-          keytool -list -keystore study-release.jks -storepass "$KS_PASS" | grep -i -E "fingerprint|alias"
+          echo "KS_FILE=$KS" >> "$GITHUB_ENV"
+          keytool -list -keystore "$KS" -storepass "$SIGNING_PASSPHRASE" | grep -i -E "fingerprint|alias"
       - name: Generate Android project
         run: flutter create --org com.study --project-name study_files_organizer --platforms android .
       - name: Use Android SDK 37 (needed by receive_sharing_intent)
@@ -133,7 +155,7 @@ jobs:
             }
           }
           EOF
-      - run: flutter build apk --release --build-number=${{ github.run_number }}
+      - run: flutter build apk --release --build-number=$(( $(date +%s) / 60 ))
       - uses: actions/upload-artifact@v4
         with:
           name: StudyFilesOrganizer-apk
